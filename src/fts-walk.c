@@ -79,6 +79,14 @@ static void classify(FTSENT *e, int dirfd, const char *path, int follow)
     e->fts_cycle = NULL;
     e->fts_flags &= ~FOLLOWED_DIR;
     e->fts_ino = e->fts_dev = e->fts_nlink = 0;
+    if (e->fts_flags & FTS_ISW) {
+        memset(st, 0, sizeof(*st));
+#ifdef S_IFWHT
+        st->st_mode = S_IFWHT;
+#endif
+        e->fts_info = FTS_W;
+        return;
+    }
     if (fstatat(dirfd, path, st, follow ? 0 : AT_SYMLINK_NOFOLLOW) < 0) {
         int err = errno;
         if (follow && fstatat(dirfd, path, st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISLNK(st->st_mode)) {
@@ -177,8 +185,7 @@ FTS *fts_open(char *const *argv, int options, int (*compar)(const FTSENT **, con
         options = (options & ~FTS_PHYSICAL) | FTS_NOCHDIR;
     else
         options |= FTS_PHYSICAL;
-    if (!(options & FTS_NOCHDIR) ||
-        (options & ~(FTS_PHYSICAL | FTS_LOGICAL | FTS_COMFOLLOW | FTS_NOCHDIR | FTS_NOSTAT | FTS_SEEDOT | FTS_XDEV))) {
+    if (!(options & FTS_NOCHDIR)) {
         errno = ENOTSUP;
         return NULL;
     }
@@ -286,6 +293,10 @@ static FTSENT *discover(FTS *f, FTSENT *p, enum listing mode)
         e->fts_pathlen = prefix + e->fts_namelen;
         if (need <= e->fts_pathlen)
             need = e->fts_pathlen + 1;
+#ifdef DT_WHT
+        if ((f->fts_options & FTS_WHITEOUT) && de->d_type == DT_WHT)
+            e->fts_flags |= FTS_ISW;
+#endif
         if (mode == NAMES || (skip_leaf_stat && de->d_type != DT_DIR && de->d_type != DT_UNKNOWN))
             e->fts_info = FTS_NSOK;
         else
