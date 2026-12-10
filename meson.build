@@ -81,7 +81,7 @@ if cc.get_define('__x86_64__') != '' and cc.get_define('__LP64__') != ''
 endif
 # Keep the parser core private until the complete interface is available.
 static_library('argp-core', ['src/argp-lookup.c', 'src/argp-cursor.c', 'src/argp-groups.c',
-                             'src/argp-dispatch.c', 'src/argp-format.c', 'src/argp-usage.c'],
+                             'src/argp-dispatch.c', 'src/argp-format.c', 'src/argp-synopsis.c', 'src/argp-usage.c'],
                pic: true, gnu_symbol_visibility: 'hidden',
                build_by_default: false, install: false)
 lib = static_library('musl-bsd-native', sources, include_directories: headers,

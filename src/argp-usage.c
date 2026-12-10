@@ -1,5 +1,5 @@
 #include "argp-usage.h"
-#include "argp-format.h"
+#include "argp-synopsis.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -7,7 +7,7 @@
 struct pattern {
     const struct argp *node;
     const struct argp_child *child;
-    size_t parent, digit;
+    size_t parent, digit, sibling;
     size_t index;
     const char *fixed, *next_fixed;
     int more;
@@ -15,7 +15,7 @@ struct pattern {
 struct usage {
     struct pattern *rows;
     size_t count, capacity;
-    int has_options;
+    int has_options, clustered;
 };
 
 static int push(struct usage *u, const struct argp *node, size_t parent)
@@ -50,7 +50,10 @@ static int prepare(struct usage *u, const struct argp *root)
     while (at != SIZE_MAX) {
         struct pattern *p = u->rows + at;
         if (p->child && p->child->argp) {
-            const struct argp *child = p->child++->argp;
+            const struct argp_child *edge = p->child++;
+            const struct argp *child = edge->argp;
+            if (edge->group || edge->header)
+                u->clustered = 1;
             if (child->children)
                 for (size_t i = at; i != SIZE_MAX; i = u->rows[i].parent)
                     if (u->rows[i].node == child) {
@@ -59,6 +62,7 @@ static int prepare(struct usage *u, const struct argp *root)
                     }
             if (push(u, child, at))
                 return -1;
+            u->rows[u->count - 1].sibling = (size_t)(edge - u->rows[at].node->children);
             at = u->count - 1;
         } else {
             u->rows[digits++].digit = at;
@@ -119,7 +123,38 @@ static int advance(struct usage *u)
     return 0;
 }
 
-int musl_bsd_argp_short_usage(FILE *stream, const struct argp *root, const char *name, size_t right, size_t indent)
+struct section {
+    struct argp_cluster local;
+    const struct argp_cluster *scope;
+};
+
+static int collect(const struct usage *u, struct section *sections, struct argp_synopsis *options)
+{
+    for (size_t i = 0; i < u->count; ++i) {
+        const struct pattern *row = u->rows + i;
+        const struct argp_cluster *scope = NULL;
+        if (sections && i) {
+            size_t parent = row->parent;
+            scope = sections[parent].scope;
+            const struct argp_child *edge = u->rows[parent].node->children + row->sibling;
+            if (edge->group || edge->header) {
+                sections[i].local = (struct argp_cluster){.parent = scope,
+                                                          .depth = scope ? scope->depth + 1 : 1,
+                                                          .sibling = row->sibling,
+                                                          .serial = i,
+                                                          .group = edge->group};
+                scope = &sections[i].local;
+            }
+            sections[i].scope = scope;
+        }
+        if (musl_bsd_synopsis_add(options, row->node->options, scope))
+            return -1;
+    }
+    return 0;
+}
+
+int musl_bsd_argp_usage(FILE *stream, const struct argp *root, const char *name, size_t right, size_t indent,
+                        int compact)
 {
     if (!root || !name || indent >= right || right > PTRDIFF_MAX) {
         errno = EINVAL;
@@ -131,10 +166,19 @@ int musl_bsd_argp_short_usage(FILE *stream, const struct argp *root, const char 
         return -1;
     struct usage u = {0};
     int rc = prepare(&u, root);
+    struct argp_synopsis options = {0};
+    struct section *sections = NULL;
+    if (!rc && !compact && u.has_options) {
+        if (u.clustered && !(sections = calloc(u.count, sizeof(*sections))))
+            rc = -1;
+        else
+            rc = collect(&u, sections, &options);
+    }
     const char *label = "Usage: ";
     while (!rc) {
         if (musl_bsd_fmt_printf(f, "%s%s", label, name) < 0 || musl_bsd_fmt_margins(f, body, NULL) ||
-            (u.has_options && musl_bsd_fmt_puts(f, " [OPTION...]"))) {
+            (compact ? u.has_options && musl_bsd_fmt_puts(f, " [OPTION...]")
+                     : musl_bsd_synopsis_write(&options, f, right))) {
             rc = -1;
             break;
         }
@@ -145,8 +189,11 @@ int musl_bsd_argp_short_usage(FILE *stream, const struct argp *root, const char 
         if (rc || !advance(&u))
             break;
         label = "  or:  ";
+        compact = 1;
     }
     int saved = errno;
+    free(options.items);
+    free(sections);
     free(u.rows);
     int close_rc = musl_bsd_fmt_close(f);
     if (rc)
