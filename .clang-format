@@ -1,0 +1,13 @@
+BasedOnStyle: LLVM
+IndentWidth: 4
+ContinuationIndentWidth: 4
+UseTab: Never
+ColumnLimit: 120
+BreakBeforeBraces: Linux
+AllowShortFunctionsOnASingleLine: None
+PointerAlignment: Right
+IncludeBlocks: Preserve
+SortIncludes: Never
+AlignEscapedNewlines: DontAlign
+# Keep hand-laid-out public queue definitions and their continuations.
+SkipMacroDefinitionBody: true
