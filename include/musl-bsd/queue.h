@@ -2,8 +2,9 @@
 #define MUSL_BSD_NATIVE_QUEUE_H
 
 #include <stddef.h>
+#include <stdint.h>
 
-#if defined(SLIST_HEAD) || defined(LIST_HEAD) || defined(SIMPLEQ_HEAD)
+#if defined(SLIST_HEAD) || defined(LIST_HEAD) || defined(SIMPLEQ_HEAD) || defined(STAILQ_HEAD)
 #error "select only one queue provider"
 #endif
 
@@ -112,6 +113,60 @@
     MUSL_BSD_LIST_INVALIDATE(__mb_entry); \
 } while (0)
 
+#define MUSL_BSD_FIFO_INIT(head, first, last) do { \
+    __typeof__(&*(head)) __mb_q = (head); \
+    __mb_q->first = NULL; \
+    __mb_q->last = &__mb_q->first; \
+} while (0)
+
+/* The tail slot is the unique link containing NULL, even in an empty
+   queue. Only a splice at the end changes the address of that slot. */
+#define MUSL_BSD_FIFO_INSERT(q, slot, node, field, last, next) do { \
+    __typeof__((q)->last) __mb_slot = (slot); \
+    __typeof__(*__mb_slot) __mb_new = (node); \
+    __mb_new->field.next = *__mb_slot; \
+    *__mb_slot = __mb_new; \
+    if (__mb_new->field.next == NULL) \
+        (q)->last = &__mb_new->field.next; \
+} while (0)
+#define MUSL_BSD_FIFO_INSERT_HEAD(head, node, field, first, last, next) do { \
+    __typeof__(&*(head)) __mb_q = (head); \
+    MUSL_BSD_FIFO_INSERT(__mb_q, &__mb_q->first, node, field, last, next); \
+} while (0)
+#define MUSL_BSD_FIFO_INSERT_AFTER(head, prev, node, field, last, next) do { \
+    __typeof__(&*(head)) __mb_q = (head); \
+    MUSL_BSD_FIFO_INSERT(__mb_q, &(prev)->field.next, node, field, last, next); \
+} while (0)
+#define MUSL_BSD_FIFO_INSERT_TAIL(head, node, field, first, last, next) do { \
+    __typeof__(&*(head)) __mb_q = (head); \
+    __typeof__(__mb_q->first) __mb_new = (node); \
+    __mb_new->field.next = NULL; \
+    *__mb_q->last = __mb_new; \
+    __mb_q->last = &__mb_new->field.next; \
+} while (0)
+#define MUSL_BSD_FIFO_UNLINK(q, slot, field, last, next) do { \
+    __typeof__((q)->last) __mb_slot = (slot); \
+    *__mb_slot = (*__mb_slot)->field.next; \
+    if (*__mb_slot == NULL) (q)->last = __mb_slot; \
+} while (0)
+#define MUSL_BSD_FIFO_REMOVE_HEAD(head, field, first, last, next) do { \
+    __typeof__(&*(head)) __mb_q = (head); \
+    MUSL_BSD_FIFO_UNLINK(__mb_q, &__mb_q->first, field, last, next); \
+} while (0)
+#define MUSL_BSD_FIFO_REMOVE_AFTER(head, prev, field, last, next) do { \
+    __typeof__(&*(head)) __mb_q = (head); \
+    MUSL_BSD_FIFO_UNLINK(__mb_q, &(prev)->field.next, field, last, next); \
+} while (0)
+#define MUSL_BSD_FIFO_CONCAT(dst, src, first, last) do { \
+    __typeof__(&*(dst)) __mb_dst = (dst); \
+    __typeof__(&*(src)) __mb_src = (src); \
+    if (__mb_src->first != NULL) { \
+        *__mb_dst->last = __mb_src->first; \
+        __mb_dst->last = __mb_src->last; \
+        MUSL_BSD_FIFO_INIT(__mb_src, first, last); \
+    } \
+} while (0)
+
 #define SIMPLEQ_HEAD(name, type) struct name { struct type *sqh_first; struct type **sqh_last; }
 #define SIMPLEQ_ENTRY(type) struct { struct type *sqe_next; }
 #define SIMPLEQ_HEAD_INITIALIZER(head) { NULL, &(head).sqh_first }
@@ -123,59 +178,62 @@
     MUSL_BSD_QUEUE_FOREACH(cur, SIMPLEQ_FIRST(head), SIMPLEQ_NEXT(cur, field))
 #define SIMPLEQ_FOREACH_SAFE(cur, head, field, saved) \
     MUSL_BSD_QUEUE_FOREACH_SAFE(cur, SIMPLEQ_FIRST(head), SIMPLEQ_NEXT(cur, field), saved)
+#define SIMPLEQ_INIT(head) \
+    MUSL_BSD_FIFO_INIT(head, sqh_first, sqh_last)
+#define SIMPLEQ_INSERT_HEAD(head, node, field) \
+    MUSL_BSD_FIFO_INSERT_HEAD(head, node, field, sqh_first, sqh_last, sqe_next)
+#define SIMPLEQ_INSERT_AFTER(head, prev, node, field) \
+    MUSL_BSD_FIFO_INSERT_AFTER(head, prev, node, field, sqh_last, sqe_next)
+#define SIMPLEQ_INSERT_TAIL(head, node, field) \
+    MUSL_BSD_FIFO_INSERT_TAIL(head, node, field, sqh_first, sqh_last, sqe_next)
+#define SIMPLEQ_REMOVE_HEAD(head, field) \
+    MUSL_BSD_FIFO_REMOVE_HEAD(head, field, sqh_first, sqh_last, sqe_next)
+#define SIMPLEQ_REMOVE_AFTER(head, prev, field) \
+    MUSL_BSD_FIFO_REMOVE_AFTER(head, prev, field, sqh_last, sqe_next)
+#define SIMPLEQ_CONCAT(dst, src) \
+    MUSL_BSD_FIFO_CONCAT(dst, src, sqh_first, sqh_last)
 
-#define SIMPLEQ_INIT(head) do { \
+#define STAILQ_HEAD(name, type) struct name { struct type *stqh_first; struct type **stqh_last; }
+#define STAILQ_ENTRY(type) struct { struct type *stqe_next; }
+#define STAILQ_HEAD_INITIALIZER(head) { NULL, &(head).stqh_first }
+#define STAILQ_END(head) NULL
+#define STAILQ_FIRST(head) ((head)->stqh_first)
+#define STAILQ_NEXT(node, field) ((node)->field.stqe_next)
+#define STAILQ_EMPTY(head) (STAILQ_FIRST(head) == NULL)
+#define STAILQ_FOREACH(cur, head, field) \
+    MUSL_BSD_QUEUE_FOREACH(cur, STAILQ_FIRST(head), STAILQ_NEXT(cur, field))
+#define STAILQ_FOREACH_SAFE(cur, head, field, saved) \
+    MUSL_BSD_QUEUE_FOREACH_SAFE(cur, STAILQ_FIRST(head), STAILQ_NEXT(cur, field), saved)
+#define STAILQ_INIT(head) \
+    MUSL_BSD_FIFO_INIT(head, stqh_first, stqh_last)
+#define STAILQ_INSERT_HEAD(head, node, field) \
+    MUSL_BSD_FIFO_INSERT_HEAD(head, node, field, stqh_first, stqh_last, stqe_next)
+#define STAILQ_INSERT_AFTER(head, prev, node, field) \
+    MUSL_BSD_FIFO_INSERT_AFTER(head, prev, node, field, stqh_last, stqe_next)
+#define STAILQ_INSERT_TAIL(head, node, field) \
+    MUSL_BSD_FIFO_INSERT_TAIL(head, node, field, stqh_first, stqh_last, stqe_next)
+#define STAILQ_REMOVE_HEAD(head, field) \
+    MUSL_BSD_FIFO_REMOVE_HEAD(head, field, stqh_first, stqh_last, stqe_next)
+#define STAILQ_REMOVE_AFTER(head, prev, field) \
+    MUSL_BSD_FIFO_REMOVE_AFTER(head, prev, field, stqh_last, stqe_next)
+#define STAILQ_CONCAT(dst, src) \
+    MUSL_BSD_FIFO_CONCAT(dst, src, stqh_first, stqh_last)
+
+#define STAILQ_REMOVE(head, node, type, field) do { \
     __typeof__(&*(head)) __mb_q = (head); \
-    __mb_q->sqh_first = NULL; \
-    __mb_q->sqh_last = &__mb_q->sqh_first; \
+    struct type **__mb_in = &__mb_q->stqh_first; \
+    const struct type *__mb_target = (node); \
+    while (*__mb_in != __mb_target) \
+        __mb_in = &STAILQ_NEXT(*__mb_in, field); \
+    MUSL_BSD_FIFO_UNLINK(__mb_q, __mb_in, field, stqh_last, stqe_next); \
 } while (0)
 
-/* The tail slot is the unique link containing NULL, even in an empty
-   queue. Only a splice at the end changes the address of that slot. */
-#define MUSL_BSD_SIMPLEQ_INSERT(q, slot, node, field) do { \
-    __typeof__((q)->sqh_last) __mb_slot = (slot); \
-    __typeof__((q)->sqh_first) __mb_new = (node); \
-    SIMPLEQ_NEXT(__mb_new, field) = *__mb_slot; \
-    *__mb_slot = __mb_new; \
-    if (SIMPLEQ_NEXT(__mb_new, field) == NULL) \
-        (q)->sqh_last = &SIMPLEQ_NEXT(__mb_new, field); \
-} while (0)
-#define SIMPLEQ_INSERT_HEAD(head, node, field) do { \
+/* On the supported flat-address ABI, a nonempty queue's last slot is
+   inside its last node. An empty queue's slot is inside the head instead. */
+#define STAILQ_LAST(head, type, field) __extension__ ({ \
     __typeof__(&*(head)) __mb_q = (head); \
-    MUSL_BSD_SIMPLEQ_INSERT(__mb_q, &__mb_q->sqh_first, node, field); \
-} while (0)
-#define SIMPLEQ_INSERT_AFTER(head, prev, node, field) do { \
-    __typeof__(&*(head)) __mb_q = (head); \
-    MUSL_BSD_SIMPLEQ_INSERT(__mb_q, &SIMPLEQ_NEXT(prev, field), node, field); \
-} while (0)
-#define SIMPLEQ_INSERT_TAIL(head, node, field) do { \
-    __typeof__(&*(head)) __mb_q = (head); \
-    __typeof__(__mb_q->sqh_first) __mb_new = (node); \
-    SIMPLEQ_NEXT(__mb_new, field) = NULL; \
-    *__mb_q->sqh_last = __mb_new; \
-    __mb_q->sqh_last = &SIMPLEQ_NEXT(__mb_new, field); \
-} while (0)
-#define MUSL_BSD_SIMPLEQ_UNLINK(q, slot, field) do { \
-    __typeof__((q)->sqh_last) __mb_slot = (slot); \
-    *__mb_slot = SIMPLEQ_NEXT(*__mb_slot, field); \
-    if (*__mb_slot == NULL) (q)->sqh_last = __mb_slot; \
-} while (0)
-#define SIMPLEQ_REMOVE_HEAD(head, field) do { \
-    __typeof__(&*(head)) __mb_q = (head); \
-    MUSL_BSD_SIMPLEQ_UNLINK(__mb_q, &__mb_q->sqh_first, field); \
-} while (0)
-#define SIMPLEQ_REMOVE_AFTER(head, prev, field) do { \
-    __typeof__(&*(head)) __mb_q = (head); \
-    MUSL_BSD_SIMPLEQ_UNLINK(__mb_q, &SIMPLEQ_NEXT(prev, field), field); \
-} while (0)
-#define SIMPLEQ_CONCAT(dst, src) do { \
-    __typeof__(&*(dst)) __mb_dst = (dst); \
-    __typeof__(&*(src)) __mb_src = (src); \
-    if (!SIMPLEQ_EMPTY(__mb_src)) { \
-        *__mb_dst->sqh_last = __mb_src->sqh_first; \
-        __mb_dst->sqh_last = __mb_src->sqh_last; \
-        SIMPLEQ_INIT(__mb_src); \
-    } \
-} while (0)
+    STAILQ_EMPTY(__mb_q) ? (struct type *)0 : \
+        (struct type *)((uintptr_t)__mb_q->stqh_last - offsetof(struct type, field.stqe_next)); \
+})
 
 #endif
