@@ -79,6 +79,8 @@ if cc.get_define('__x86_64__') != '' and cc.get_define('__LP64__') != ''
     public_headers += 'include/musl-bsd/mount.h'
   endif
 endif
+static_library('fts-core', 'src/fts-walk.c', include_directories: headers,
+               pic: true, gnu_symbol_visibility: 'hidden', build_by_default: false, install: false)
 # Keep the parser core private until the complete interface is available.
 static_library('argp-core', ['src/argp-lookup.c', 'src/argp-cursor.c', 'src/argp-groups.c',
                              'src/argp-cli.c', 'src/argp-dispatch.c', 'src/argp-format.c', 'src/argp-synopsis.c', 'src/argp-help-rows.c',
