@@ -22,7 +22,8 @@ endif
 
 headers = include_directories('include')
 sources = ['src/mb-reader.c', 'src/xsimpleq-cookie.c']
-public_headers = ['include/musl-bsd/cdefs.h', 'include/musl-bsd/mb-reader.h', 'include/musl-bsd/queue.h']
+public_headers = ['include/musl-bsd/cdefs.h', 'include/musl-bsd/mb-reader.h', 'include/musl-bsd/queue.h',
+                  'include/musl-bsd/tree.h']
 # The syscall word layout is qualified only for the LP64 x86-64 ABI.
 # Do not shadow an existing (even partial) target pidfd provider.
 if cc.get_define('__x86_64__') != '' and cc.get_define('__LP64__') != ''
