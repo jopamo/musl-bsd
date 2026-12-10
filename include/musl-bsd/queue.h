@@ -3,8 +3,10 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 
-#if defined(SLIST_HEAD) || defined(LIST_HEAD) || defined(SIMPLEQ_HEAD) || defined(STAILQ_HEAD) || defined(TAILQ_HEAD)
+#if defined(SLIST_HEAD) || defined(LIST_HEAD) || defined(SIMPLEQ_HEAD) || defined(STAILQ_HEAD) || \
+    defined(TAILQ_HEAD) || defined(XSIMPLEQ_HEAD)
 #error "select only one queue provider"
 #endif
 
@@ -235,6 +237,86 @@
     STAILQ_EMPTY(__mb_q) ? (struct type *)0 : \
         (struct type *)((uintptr_t)__mb_q->stqh_last - offsetof(struct type, field.stqe_next)); \
 })
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+int musl_bsd_xsimpleq_cookie(unsigned long *out);
+#ifdef __cplusplus
+}
+#endif
+
+#define XSIMPLEQ_HEAD(name, type) struct name { struct type *sqx_first; struct type **sqx_last; unsigned long sqx_cookie; }
+#define XSIMPLEQ_ENTRY(type) struct { struct type *sqx_next; }
+#define XSIMPLEQ_XOR(head, ptr) ((__typeof__(ptr))((uintptr_t)(ptr) ^ (head)->sqx_cookie))
+#define XSIMPLEQ_END(head) ((__typeof__((head)->sqx_first))0)
+#define XSIMPLEQ_FIRST(head) __extension__ ({ \
+    __typeof__(&*(head)) __mb_firstq = (head); \
+    XSIMPLEQ_XOR(__mb_firstq, __mb_firstq->sqx_first); \
+})
+#define XSIMPLEQ_EMPTY(head) (XSIMPLEQ_FIRST(head) == NULL)
+#define XSIMPLEQ_NEXT(head, node, field) XSIMPLEQ_XOR(head, (node)->field.sqx_next)
+#define XSIMPLEQ_FOREACH(cur, head, field) \
+    MUSL_BSD_QUEUE_FOREACH(cur, XSIMPLEQ_FIRST(head), XSIMPLEQ_NEXT(head, cur, field))
+#define XSIMPLEQ_FOREACH_SAFE(cur, head, field, saved) \
+    MUSL_BSD_QUEUE_FOREACH_SAFE(cur, XSIMPLEQ_FIRST(head), XSIMPLEQ_NEXT(head, cur, field), saved)
+
+/* getentropy may modify part of its buffer on error. Never give it the
+   head itself. The void initializer has no channel for a recoverable error. */
+#define MUSL_BSD_XSIMPLEQ_TRY_INIT(head) __extension__ ({ \
+    __typeof__(&*(head)) __mb_q = (head); \
+    unsigned long __mb_cookie; \
+    int __mb_rc = musl_bsd_xsimpleq_cookie(&__mb_cookie); \
+    if (__mb_rc == 0) { \
+        __mb_q->sqx_cookie = __mb_cookie; \
+        __mb_q->sqx_first = XSIMPLEQ_XOR(__mb_q, XSIMPLEQ_END(__mb_q)); \
+        __mb_q->sqx_last = XSIMPLEQ_XOR(__mb_q, &__mb_q->sqx_first); \
+    } \
+    __mb_rc; \
+})
+#define XSIMPLEQ_INIT(head) do { \
+    if (MUSL_BSD_XSIMPLEQ_TRY_INIT(head) != 0) abort(); \
+} while (0)
+
+/* Splice at an incoming slot. Copy the suffix link in its already encoded
+   form; only a splice at the end changes the head's terminal slot. */
+#define MUSL_BSD_XSIMPLEQ_INSERT(q, slot, node, field) do { \
+    __typeof__((q)->sqx_last) __mb_in = (slot); \
+    __typeof__(*__mb_in) __mb_new = (node); \
+    __mb_new->field.sqx_next = *__mb_in; \
+    if (XSIMPLEQ_NEXT(q, __mb_new, field) == NULL) \
+        (q)->sqx_last = XSIMPLEQ_XOR(q, &__mb_new->field.sqx_next); \
+    *__mb_in = XSIMPLEQ_XOR(q, __mb_new); \
+} while (0)
+#define XSIMPLEQ_INSERT_HEAD(head, node, field) do { \
+    __typeof__(&*(head)) __mb_q = (head); \
+    MUSL_BSD_XSIMPLEQ_INSERT(__mb_q, &__mb_q->sqx_first, node, field); \
+} while (0)
+#define XSIMPLEQ_INSERT_AFTER(head, prev, node, field) do { \
+    __typeof__(&*(head)) __mb_q = (head); \
+    MUSL_BSD_XSIMPLEQ_INSERT(__mb_q, &(prev)->field.sqx_next, node, field); \
+} while (0)
+#define XSIMPLEQ_INSERT_TAIL(head, node, field) do { \
+    __typeof__(&*(head)) __mb_q = (head); \
+    __typeof__(__mb_q->sqx_first) __mb_new = (node); \
+    __mb_new->field.sqx_next = XSIMPLEQ_XOR(__mb_q, XSIMPLEQ_END(__mb_q)); \
+    *XSIMPLEQ_XOR(__mb_q, __mb_q->sqx_last) = XSIMPLEQ_XOR(__mb_q, __mb_new); \
+    __mb_q->sqx_last = XSIMPLEQ_XOR(__mb_q, &__mb_new->field.sqx_next); \
+} while (0)
+#define MUSL_BSD_XSIMPLEQ_UNLINK(q, slot, field) do { \
+    __typeof__((q)->sqx_last) __mb_in = (slot); \
+    __typeof__(*__mb_in) __mb_old = XSIMPLEQ_XOR(q, *__mb_in); \
+    *__mb_in = __mb_old->field.sqx_next; \
+    if (XSIMPLEQ_XOR(q, *__mb_in) == NULL) (q)->sqx_last = XSIMPLEQ_XOR(q, __mb_in); \
+} while (0)
+#define XSIMPLEQ_REMOVE_HEAD(head, field) do { \
+    __typeof__(&*(head)) __mb_q = (head); \
+    MUSL_BSD_XSIMPLEQ_UNLINK(__mb_q, &__mb_q->sqx_first, field); \
+} while (0)
+#define XSIMPLEQ_REMOVE_AFTER(head, prev, field) do { \
+    __typeof__(&*(head)) __mb_q = (head); \
+    MUSL_BSD_XSIMPLEQ_UNLINK(__mb_q, &(prev)->field.sqx_next, field); \
+} while (0)
 
 #define TAILQ_HEAD(name, type) struct name { struct type *tqh_first; struct type **tqh_last; }
 #define TAILQ_ENTRY(type) struct { struct type *tqe_next; struct type **tqe_prev; }
