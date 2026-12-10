@@ -27,10 +27,8 @@ static size_t entry_offset(const FTS *f)
     return f->fts_options & FTS_NOSTAT ? 0 : offsetof(struct record, entry);
 }
 
-static int follows(const FTS *f, const FTSENT *e)
-{
-    return (f->fts_options & FTS_LOGICAL) || (!e->fts_level && (f->fts_options & FTS_COMFOLLOW));
-}
+/* Entry-local permission to reopen a directory through its final symlink. */
+enum { FOLLOWED_DIR = 0x08 };
 
 static int dot_name(const char *name)
 {
@@ -73,14 +71,18 @@ static void drop_list(const FTS *f, FTSENT *e)
     }
 }
 
-static void classify(const FTS *f, FTSENT *e, int dirfd)
+static void classify(FTSENT *e, int dirfd, const char *path, int follow)
 {
     struct stat tmp;
     struct stat *st = e->fts_statp ? e->fts_statp : &tmp;
-    int follow = follows(f, e);
-    if (fstatat(dirfd, e->fts_name, st, follow ? 0 : AT_SYMLINK_NOFOLLOW) < 0) {
+    e->fts_errno = 0;
+    e->fts_cycle = NULL;
+    e->fts_flags &= ~FOLLOWED_DIR;
+    e->fts_ino = e->fts_dev = e->fts_nlink = 0;
+    if (fstatat(dirfd, path, st, follow ? 0 : AT_SYMLINK_NOFOLLOW) < 0) {
         int err = errno;
-        if (follow && fstatat(dirfd, e->fts_name, st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISLNK(st->st_mode)) {
+        if (follow && fstatat(dirfd, path, st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISLNK(st->st_mode)) {
+            errno = 0;
             e->fts_info = FTS_SLNONE;
             return;
         }
@@ -96,6 +98,8 @@ static void classify(const FTS *f, FTSENT *e, int dirfd)
             return;
         }
         e->fts_info = FTS_D;
+        if (follow)
+            e->fts_flags |= FOLLOWED_DIR;
         for (FTSENT *p = e->fts_parent; p->fts_level >= 0; p = p->fts_parent) {
             if (p->fts_dev == e->fts_dev && p->fts_ino == e->fts_ino) {
                 e->fts_cycle = p;
@@ -203,7 +207,7 @@ FTS *fts_open(char *const *argv, int options, int (*compar)(const FTSENT **, con
         if (need <= e->fts_namelen)
             need = e->fts_namelen + 1;
         e->fts_accpath = e->fts_name;
-        classify(f, e, AT_FDCWD);
+        classify(e, AT_FDCWD, e->fts_name, options & (FTS_LOGICAL | FTS_COMFOLLOW));
         *tail = e;
         tail = &e->fts_link;
     }
@@ -228,7 +232,7 @@ enum listing { DESCENT, FULL, NAMES };
 static FTSENT *discover(FTS *f, FTSENT *p, enum listing mode)
 {
     int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC;
-    if (!follows(f, p))
+    if (!(p->fts_flags & FOLLOWED_DIR))
         flags |= O_NOFOLLOW;
     int fd = openat(AT_FDCWD, f->fts_path, flags);
     if (fd < 0) {
@@ -285,7 +289,7 @@ static FTSENT *discover(FTS *f, FTSENT *p, enum listing mode)
         if (mode == NAMES || (skip_leaf_stat && de->d_type != DT_DIR && de->d_type != DT_UNKNOWN))
             e->fts_info = FTS_NSOK;
         else
-            classify(f, e, fd);
+            classify(e, fd, e->fts_name, f->fts_options & FTS_LOGICAL);
         *tail = e;
         tail = &e->fts_link;
         ++n;
@@ -324,6 +328,9 @@ static FTSENT *visit(FTS *f, FTSENT *e)
             memmove(e->fts_name, leaf + 1, e->fts_namelen + 1);
         }
         f->fts_dev = e->fts_dev;
+    } else if (e->fts_instr == FTS_FOLLOW) {
+        e->fts_instr = FTS_NOINSTR;
+        classify(e, AT_FDCWD, e->fts_accpath, 1);
     }
     return e;
 }
@@ -340,9 +347,17 @@ FTSENT *fts_read(FTS *f)
         errno = w->stopped;
         return NULL;
     }
+    int instruction = p->fts_instr;
+    p->fts_instr = FTS_NOINSTR;
+    if (instruction == FTS_FOLLOW && (p->fts_info == FTS_SL || p->fts_info == FTS_SLNONE)) {
+        classify(p, AT_FDCWD, p->fts_accpath, 1);
+        if (!p->fts_level)
+            f->fts_dev = p->fts_dev;
+        return p;
+    }
     if (p->fts_info == FTS_D) {
         FTSENT *child = NULL;
-        if (p->fts_instr == FTS_SKIP || ((f->fts_options & FTS_XDEV) && p->fts_dev != f->fts_dev)) {
+        if (instruction == FTS_SKIP || ((f->fts_options & FTS_XDEV) && p->fts_dev != f->fts_dev)) {
             discard_children(f);
         } else {
             if (f->fts_options & FTS_NAMEONLY)
@@ -354,7 +369,6 @@ FTSENT *fts_read(FTS *f)
             if (w->stopped)
                 return NULL;
         }
-        p->fts_instr = FTS_NOINSTR;
         if (child)
             return visit(f, child);
         if (p->fts_info == FTS_D)
@@ -404,7 +418,8 @@ int fts_set(FTS *f, FTSENT *e, int instruction)
         errno = EINVAL;
         return 1;
     }
-    if (e != f->fts_cur || instruction == FTS_AGAIN || instruction == FTS_FOLLOW) {
+    int pending = f->fts_child && !(f->fts_options & FTS_NAMEONLY) && e->fts_parent == f->fts_cur;
+    if (instruction == FTS_AGAIN || (e != f->fts_cur && (!pending || instruction == FTS_SKIP))) {
         errno = ENOTSUP;
         return -1;
     }
