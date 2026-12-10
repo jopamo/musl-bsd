@@ -79,6 +79,9 @@ if cc.get_define('__x86_64__') != '' and cc.get_define('__LP64__') != ''
     public_headers += 'include/musl-bsd/mount.h'
   endif
 endif
+# Private parser component until callback dispatch is integrated.
+static_library('argp-lookup', 'src/argp-lookup.c', pic: true, gnu_symbol_visibility: 'hidden',
+               build_by_default: false, install: false)
 lib = static_library('musl-bsd-native', sources, include_directories: headers,
                      pic: true, gnu_symbol_visibility: 'hidden', install: true)
 install_headers(public_headers, subdir: 'musl-bsd-native/musl-bsd')
