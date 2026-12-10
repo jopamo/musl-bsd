@@ -1,4 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE
 #include <musl-bsd/fts.h>
 #include <dirent.h>
 #include <errno.h>
@@ -29,6 +30,11 @@ static size_t entry_offset(const FTS *f)
 static int follows(const FTS *f, const FTSENT *e)
 {
     return (f->fts_options & FTS_LOGICAL) || (!e->fts_level && (f->fts_options & FTS_COMFOLLOW));
+}
+
+static int dot_name(const char *name)
+{
+    return name[0] == '.' && (!name[1] || (name[1] == '.' && !name[2]));
 }
 
 static FTSENT *new_entry(const FTS *f, FTSENT *parent, const char *name)
@@ -85,6 +91,10 @@ static void classify(const FTS *f, FTSENT *e, int dirfd)
         e->fts_ino = st->st_ino;
         e->fts_dev = st->st_dev;
         e->fts_nlink = st->st_nlink;
+        if (e->fts_level && dot_name(e->fts_name)) {
+            e->fts_info = FTS_DOT;
+            return;
+        }
         e->fts_info = FTS_D;
         for (FTSENT *p = e->fts_parent; p->fts_level >= 0; p = p->fts_parent) {
             if (p->fts_dev == e->fts_dev && p->fts_ino == e->fts_ino) {
@@ -164,8 +174,7 @@ FTS *fts_open(char *const *argv, int options, int (*compar)(const FTSENT **, con
     else
         options |= FTS_PHYSICAL;
     if (!(options & FTS_NOCHDIR) ||
-        (options & ~(FTS_PHYSICAL | FTS_LOGICAL | FTS_COMFOLLOW | FTS_NOCHDIR | FTS_NOSTAT | FTS_XDEV)) ||
-        ((options & FTS_PHYSICAL) && (options & FTS_NOSTAT))) {
+        (options & ~(FTS_PHYSICAL | FTS_LOGICAL | FTS_COMFOLLOW | FTS_NOCHDIR | FTS_NOSTAT | FTS_SEEDOT | FTS_XDEV))) {
         errno = ENOTSUP;
         return NULL;
     }
@@ -246,6 +255,7 @@ static FTSENT *discover(FTS *f, FTSENT *p, enum listing mode)
     }
     unsigned prefix = p->fts_pathlen + (f->fts_path[p->fts_pathlen - 1] != '/');
     unsigned need = 0;
+    int skip_leaf_stat = (f->fts_options & (FTS_PHYSICAL | FTS_NOSTAT)) == (FTS_PHYSICAL | FTS_NOSTAT);
     for (;;) {
         errno = 0;
         struct dirent *de = readdir(dir);
@@ -253,7 +263,7 @@ static FTSENT *discover(FTS *f, FTSENT *p, enum listing mode)
             err = errno;
             break;
         }
-        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
+        if (!(f->fts_options & FTS_SEEDOT) && dot_name(de->d_name))
             continue;
         if (p->fts_level == INT_MAX) {
             err = EOVERFLOW;
@@ -272,7 +282,7 @@ static FTSENT *discover(FTS *f, FTSENT *p, enum listing mode)
         e->fts_pathlen = prefix + e->fts_namelen;
         if (need <= e->fts_pathlen)
             need = e->fts_pathlen + 1;
-        if (mode == NAMES)
+        if (mode == NAMES || (skip_leaf_stat && de->d_type != DT_DIR && de->d_type != DT_UNKNOWN))
             e->fts_info = FTS_NSOK;
         else
             classify(f, e, fd);
