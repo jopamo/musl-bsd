@@ -130,8 +130,12 @@ struct section {
     const struct argp_cluster *scope;
 };
 
-static int collect(const struct usage *u, struct section *sections, struct argp_synopsis *options)
+static int collect(const struct usage *u, struct section **storage, struct argp_synopsis *options)
 {
+    struct section *sections = NULL;
+    if (u->clustered && !(sections = calloc(u->count, sizeof(*sections))))
+        return -1;
+    *storage = sections;
     for (size_t i = 0; i < u->count; ++i) {
         const struct pattern *row = u->rows + i;
         const struct argp_cluster *scope = NULL;
@@ -141,6 +145,8 @@ static int collect(const struct usage *u, struct section *sections, struct argp_
             const struct argp_child *edge = u->rows[parent].node->children + row->sibling;
             if (edge->group || edge->header) {
                 sections[i].local = (struct argp_cluster){.parent = scope,
+                                                          .owner = u->rows[parent].node,
+                                                          .header = edge->header,
                                                           .depth = scope ? scope->depth + 1 : 1,
                                                           .sibling = row->sibling,
                                                           .serial = i,
@@ -149,10 +155,40 @@ static int collect(const struct usage *u, struct section *sections, struct argp_
             }
             sections[i].scope = scope;
         }
-        if (musl_bsd_synopsis_add(options, row->node->options, scope))
+        if (musl_bsd_synopsis_add(options, row->node, scope))
             return -1;
     }
+    musl_bsd_synopsis_sort(options);
     return 0;
+}
+
+int musl_bsd_argp_option_rows(FILE *stream, const struct argp *root, const struct argp_groups *gs,
+                              struct argp_columns c)
+{
+    if (!root || c.short_opt >= c.right || c.long_opt >= c.right || c.doc_opt >= c.right || c.text >= c.right ||
+        c.header >= c.right) {
+        errno = EINVAL;
+        return -1;
+    }
+    struct argp_format *f = musl_bsd_fmt_open(stream, 0, c.right, 0);
+    if (!f)
+        return -1;
+    struct usage u = {0};
+    struct argp_synopsis options = {.long_help = 1};
+    struct section *sections = NULL;
+    int rc = prepare(&u, root);
+    if (!rc && u.has_options)
+        rc = collect(&u, &sections, &options);
+    if (!rc)
+        rc = musl_bsd_write_rows(&options, f, root, gs, c);
+    int saved = errno;
+    free(sections);
+    free(options.items);
+    free(u.rows);
+    int close_rc = musl_bsd_fmt_close(f);
+    if (rc)
+        errno = saved;
+    return rc ? rc : close_rc;
 }
 
 static int render(FILE *stream, const struct argp *root, const char *name, size_t right, size_t indent, int compact,
@@ -170,12 +206,8 @@ static int render(FILE *stream, const struct argp *root, const char *name, size_
     int rc = prepare(&u, root);
     struct argp_synopsis options = {0};
     struct section *sections = NULL;
-    if (!rc && !compact && u.has_options) {
-        if (u.clustered && !(sections = calloc(u.count, sizeof(*sections))))
-            rc = -1;
-        else
-            rc = collect(&u, sections, &options);
-    }
+    if (!rc && !compact && u.has_options)
+        rc = collect(&u, &sections, &options);
     /* Parsing is suspended for the render. Resolve only filtered rows,
        once even when their text is reevaluated on subsequent lines. */
     if (!rc && gs)

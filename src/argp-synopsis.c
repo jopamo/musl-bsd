@@ -5,18 +5,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-struct order {
-    const struct argp_cluster *scope;
-    int group, doc, key;
-    const char *name;
-};
-struct spelling {
-    struct order order;
-    const char *name, *arg;
-    int key, optional;
-    size_t serial;
-};
-
 static int fold(int c)
 {
     return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c;
@@ -57,8 +45,9 @@ static int append(struct argp_synopsis *p, struct spelling s)
     return 0;
 }
 
-int musl_bsd_synopsis_add(struct argp_synopsis *p, const struct argp_option *o, const struct argp_cluster *scope)
+int musl_bsd_synopsis_add(struct argp_synopsis *p, const struct argp *node, const struct argp_cluster *scope)
 {
+    const struct argp_option *o = node->options;
     int group = 0;
     while (o && !end(o)) {
         const struct argp_option *base = o;
@@ -75,7 +64,7 @@ int musl_bsd_synopsis_add(struct argp_synopsis *p, const struct argp_option *o, 
             }
             ++group;
         }
-        struct order order = {.scope = scope, .group = group};
+        struct order order = {.scope = scope, .group = group, .owner = node, .base = base, .row = p->count};
         size_t first = p->count;
         do {
             int key = o->key;
@@ -96,7 +85,7 @@ int musl_bsd_synopsis_add(struct argp_synopsis *p, const struct argp_option *o, 
                     }
                 }
                 int flags = o->flags | base->flags;
-                if (!(flags & OPTION_NO_USAGE) && (key || o->name)) {
+                if ((p->long_help || !(flags & OPTION_NO_USAGE)) && (key || o->name)) {
                     struct spelling s = {.name = o->name,
                                          .arg = o->arg ? o->arg : base->arg,
                                          .key = key,
@@ -107,6 +96,10 @@ int musl_bsd_synopsis_add(struct argp_synopsis *p, const struct argp_option *o, 
             }
             ++o;
         } while (!end(o) && (o->flags & OPTION_ALIAS));
+        if (p->long_help && first == p->count && !base->key && !base->name && !(base->flags & OPTION_HIDDEN)) {
+            if (append(p, (struct spelling){0}))
+                return -1;
+        }
         if (order.name && base->flags & OPTION_DOC)
             doc_key(&order);
         for (size_t i = first; i < p->count; ++i)
@@ -159,7 +152,10 @@ static int compare(const void *a, const void *b)
         return by_group(l.group, r.group);
     if (l.doc != r.doc)
         return l.doc - r.doc;
-    int lc = l.key ? l.key : (unsigned char)*l.name, rc = r.key ? r.key : (unsigned char)*r.name;
+    if ((!l.name && !l.key) != (!r.name && !r.key))
+        return !l.name && !l.key ? -1 : 1;
+    int lc = l.key ? l.key : l.name ? (unsigned char)*l.name : 0;
+    int rc = r.key ? r.key : r.name ? (unsigned char)*r.name : 0;
     if (fold(lc) != fold(rc))
         return fold(lc) - fold(rc);
     /* Make equal initials a total order: lowercase short, long names,
@@ -167,7 +163,7 @@ static int compare(const void *a, const void *b)
     int lt = !l.key ? 1 : lc != fold(lc) ? 2 : 0, rt = !r.key ? 1 : rc != fold(rc) ? 2 : 0;
     if (lt != rt)
         return lt - rt;
-    if (!l.key && !r.key) {
+    if (!l.key && !r.key && l.name && r.name) {
         const unsigned char *ls = (const unsigned char *)l.name, *rs = (const unsigned char *)r.name;
         while (*ls && fold(*ls) == fold(*rs)) {
             ++ls;
@@ -179,11 +175,16 @@ static int compare(const void *a, const void *b)
     return (x->serial > y->serial) - (x->serial < y->serial);
 }
 
+void musl_bsd_synopsis_sort(struct argp_synopsis *p)
+{
+    if (p->count)
+        qsort(p->items, p->count, sizeof(*p->items), compare);
+}
+
 int musl_bsd_synopsis_write(struct argp_synopsis *p, struct argp_format *f, size_t right)
 {
     if (!p->count)
         return 0;
-    qsort(p->items, p->count, sizeof(*p->items), compare);
     char keys[128];
     size_t n = 0;
     for (size_t i = 0; i < p->count; ++i)
