@@ -392,6 +392,13 @@ FTSENT *fts_read(FTS *f)
     FTSENT *next = p->fts_link, *parent = p->fts_parent;
     if (p != &w->init)
         drop(f, p);
+    /* The first child and each root are visited with their instruction.
+     * Passing a completed child retires marked siblings without a visit. */
+    while (parent != &w->parent && next && next->fts_instr == FTS_SKIP) {
+        FTSENT *skipped = next;
+        next = next->fts_link;
+        drop(f, skipped);
+    }
     if (next)
         return visit(f, next);
     if (parent != &w->parent) {
@@ -435,7 +442,7 @@ int fts_set(FTS *f, FTSENT *e, int instruction)
     int pending = f->fts_child && !(f->fts_options & FTS_NAMEONLY) && e->fts_parent == f->fts_cur;
     struct walk *w = (struct walk *)f;
     int root = f->fts_cur == &w->init && e->fts_parent == &w->parent;
-    if (e == &w->init || (e != f->fts_cur && !root && (!pending || instruction == FTS_SKIP))) {
+    if (e == &w->init || (e != f->fts_cur && !root && !pending)) {
         errno = ENOTSUP;
         return -1;
     }
