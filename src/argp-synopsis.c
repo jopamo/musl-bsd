@@ -89,7 +89,8 @@ int musl_bsd_synopsis_add(struct argp_synopsis *p, const struct argp *node, cons
                     struct spelling s = {.name = o->name,
                                          .arg = o->arg ? o->arg : base->arg,
                                          .key = key,
-                                         .optional = flags & OPTION_ARG_OPTIONAL};
+                                         .optional = flags & OPTION_ARG_OPTIONAL,
+                                         .no_usage = flags & OPTION_NO_USAGE};
                     if (append(p, s))
                         return -1;
                 }
@@ -188,14 +189,14 @@ int musl_bsd_synopsis_write(struct argp_synopsis *p, struct argp_format *f, size
     char keys[128];
     size_t n = 0;
     for (size_t i = 0; i < p->count; ++i)
-        if (p->items[i].key && !p->items[i].arg)
+        if (!p->items[i].no_usage && p->items[i].key && !p->items[i].arg)
             keys[n++] = (char)p->items[i].key;
     keys[n] = 0;
     if (n && musl_bsd_fmt_printf(f, " [-%s]", keys) < 0)
         return -1;
     for (size_t i = 0; i < p->count; ++i) {
         const struct spelling *s = p->items + i;
-        if (!s->key || !s->arg)
+        if (s->no_usage || !s->key || !s->arg)
             continue;
         if (s->optional) {
             if (musl_bsd_fmt_printf(f, " [-%c[%s]]", s->key, s->arg) < 0)
@@ -212,7 +213,7 @@ int musl_bsd_synopsis_write(struct argp_synopsis *p, struct argp_format *f, size
     }
     for (size_t i = 0; i < p->count; ++i) {
         const struct spelling *s = p->items + i;
-        if (!s->name)
+        if (s->no_usage || !s->name)
             continue;
         int rc = s->arg ? musl_bsd_fmt_printf(f, s->optional ? " [--%s[=%s]]" : " [--%s=%s]", s->name, s->arg)
                         : musl_bsd_fmt_printf(f, " [--%s]", s->name);

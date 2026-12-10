@@ -23,7 +23,7 @@ struct order {
 struct spelling {
     struct order order;
     const char *name, *arg;
-    int key, optional;
+    int key, optional, no_usage;
     size_t serial;
 };
 

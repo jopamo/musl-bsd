@@ -128,7 +128,7 @@ static int row(struct listing *l, const struct spelling *items, size_t n)
     return description(l, o);
 }
 
-int musl_bsd_write_rows(const struct argp_synopsis *p, struct argp_format *f, const struct argp *root,
+int musl_bsd_write_rows(const struct argp_synopsis *p, struct argp_format *f, const struct argp *note_owner,
                         const struct argp_groups *gs, struct argp_columns c)
 {
     struct listing l = {.out = f, .groups = gs, .c = c};
@@ -145,7 +145,7 @@ int musl_bsd_write_rows(const struct argp_synopsis *p, struct argp_format *f, co
     if (l.suppressed && c.duplicate_note) {
         static const char note[] = "Mandatory or optional arguments to long options are also mandatory or "
                                    "optional for any corresponding short options.";
-        const char *s = filtered(&l, gs ? root : NULL, ARGP_KEY_HELP_DUP_ARGS_NOTE, note);
+        const char *s = filtered(&l, note_owner, ARGP_KEY_HELP_DUP_ARGS_NOTE, note);
         int failed = s && *s && (newline(&l) || musl_bsd_fmt_puts(f, s) || newline(&l));
         if (s != note)
             free((void *)s);

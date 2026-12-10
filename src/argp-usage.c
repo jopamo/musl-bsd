@@ -1,5 +1,5 @@
 #include "argp-usage.h"
-#include "argp-dispatch.h"
+#include "argp-help.h"
 #include "argp-synopsis.h"
 #include <stdint.h>
 #include <stdlib.h>
@@ -162,11 +162,77 @@ static int collect(const struct usage *u, struct section **storage, struct argp_
     return 0;
 }
 
-int musl_bsd_argp_option_rows(FILE *stream, const struct argp *root, const struct argp_groups *gs,
-                              struct argp_columns c)
+static int write_usage(struct usage *u, struct argp_synopsis *options, struct argp_format *f, const char *name,
+                       size_t right, size_t indent, int compact)
 {
-    if (!root || c.short_opt >= c.right || c.long_opt >= c.right || c.doc_opt >= c.right || c.text >= c.right ||
-        c.header >= c.right) {
+    struct argp_margins prefix = {0, right, (ssize_t)indent}, body = {indent, right, (ssize_t)indent};
+    const char *label = "Usage: ";
+    do {
+        if (musl_bsd_fmt_margins(f, prefix, NULL) || musl_bsd_fmt_printf(f, "%s%s", label, name) < 0 ||
+            musl_bsd_fmt_margins(f, body, NULL) ||
+            (compact ? u->has_options && musl_bsd_fmt_puts(f, " [OPTION...]")
+                     : musl_bsd_synopsis_write(options, f, right)))
+            return -1;
+        for (size_t i = 0; i < u->count; ++i)
+            if (operand(f, u->rows + i, right))
+                return -1;
+        if (musl_bsd_fmt_margins(f, (struct argp_margins){0, right, 0}, NULL) || musl_bsd_fmt_putc(f, '\n') == EOF)
+            return -1;
+        compact = 1;
+        label = "  or:  ";
+    } while (advance(u));
+    return 0;
+}
+
+static int compose(struct argp_format *f, struct usage *u, struct argp_synopsis *opts, const struct argp_groups *gs,
+                   const struct argp *note_owner, const char *name, unsigned flags, struct argp_settings layout)
+{
+    int printed = 0;
+    if (flags & (ARGP_HELP_USAGE | ARGP_HELP_SHORT_USAGE)) {
+        if (write_usage(u, opts, f, name, layout.columns.right, layout.indent, flags & ARGP_HELP_SHORT_USAGE))
+            return -1;
+        printed = 1;
+    }
+    if (flags & ARGP_HELP_PRE_DOC) {
+        for (size_t i = 0; i < u->count; ++i) {
+            int rc = musl_bsd_argp_doc_part(f, u->rows[i].node, u->rows[i].input, 0, 0);
+            if (rc < 0)
+                return -1;
+            if (rc) {
+                printed = 1;
+                break;
+            }
+        }
+    }
+    if (flags & ARGP_HELP_SEE) {
+        if (musl_bsd_fmt_printf(f, "Try `%s --help' or `%s --usage' for more information.\n", name, name) < 0)
+            return -1;
+        printed = 1;
+    }
+    if ((flags & ARGP_HELP_LONG) && u->has_options) {
+        if ((printed && musl_bsd_fmt_putc(f, '\n') == EOF) ||
+            musl_bsd_write_rows(opts, f, note_owner, gs, layout.columns))
+            return -1;
+        printed = 1;
+    }
+    if (flags & ARGP_HELP_POST_DOC) {
+        for (size_t i = 0; i < u->count; ++i) {
+            int rc = musl_bsd_argp_doc_part(f, u->rows[i].node, u->rows[i].input, 1, printed);
+            if (rc < 0)
+                return -1;
+            printed |= rc;
+        }
+    }
+    return 0;
+}
+
+static int render(FILE *stream, const struct argp *root, const char *name, unsigned flags, struct argp_settings layout,
+                  const struct argp_groups *gs, const struct argp *note_owner)
+{
+    struct argp_columns c = layout.columns;
+    if (!root || !name || layout.indent >= c.right || c.right > PTRDIFF_MAX ||
+        ((flags & ARGP_HELP_LONG) && (c.short_opt >= c.right || c.long_opt >= c.right || c.doc_opt >= c.right ||
+                                      c.text >= c.right || c.header >= c.right))) {
         errno = EINVAL;
         return -1;
     }
@@ -174,16 +240,20 @@ int musl_bsd_argp_option_rows(FILE *stream, const struct argp *root, const struc
     if (!f)
         return -1;
     struct usage u = {0};
-    struct argp_synopsis options = {.long_help = 1};
+    struct argp_synopsis options = {.long_help = !!(flags & ARGP_HELP_LONG)};
     struct section *sections = NULL;
     int rc = prepare(&u, root);
-    if (!rc && u.has_options)
+    if (!rc && u.has_options && (options.long_help || ((flags & ARGP_HELP_USAGE) && !(flags & ARGP_HELP_SHORT_USAGE))))
         rc = collect(&u, &sections, &options);
+    if (!rc && gs && (flags & (ARGP_HELP_USAGE | ARGP_HELP_SHORT_USAGE | ARGP_HELP_DOC)))
+        for (size_t i = 0; i < u.count; ++i)
+            if (u.rows[i].node->help_filter)
+                u.rows[i].input = musl_bsd_argp_group_input(gs, u.rows[i].node);
     if (!rc)
-        rc = musl_bsd_write_rows(&options, f, root, gs, c);
+        rc = compose(f, &u, &options, gs, note_owner, name, flags, layout);
     int saved = errno;
-    free(sections);
     free(options.items);
+    free(sections);
     free(u.rows);
     int close_rc = musl_bsd_fmt_close(f);
     if (rc)
@@ -191,60 +261,17 @@ int musl_bsd_argp_option_rows(FILE *stream, const struct argp *root, const struc
     return rc ? rc : close_rc;
 }
 
-static int render(FILE *stream, const struct argp *root, const char *name, size_t right, size_t indent, int compact,
-                  const struct argp_groups *gs)
+int musl_bsd_argp_option_rows(FILE *stream, const struct argp *root, const struct argp_groups *gs,
+                              struct argp_columns c)
 {
-    if (!root || !name || indent >= right || right > PTRDIFF_MAX) {
-        errno = EINVAL;
-        return -1;
-    }
-    struct argp_margins prefix = {0, right, (ssize_t)indent}, body = {indent, right, (ssize_t)indent};
-    struct argp_format *f = musl_bsd_fmt_open(stream, 0, right, prefix.wrap);
-    if (!f)
-        return -1;
-    struct usage u = {0};
-    int rc = prepare(&u, root);
-    struct argp_synopsis options = {0};
-    struct section *sections = NULL;
-    if (!rc && !compact && u.has_options)
-        rc = collect(&u, &sections, &options);
-    /* Parsing is suspended for the render. Resolve only filtered rows,
-       once even when their text is reevaluated on subsequent lines. */
-    if (!rc && gs)
-        for (size_t i = 0; i < u.count; ++i)
-            if (u.rows[i].node->help_filter)
-                u.rows[i].input = musl_bsd_argp_group_input(gs, u.rows[i].node);
-    const char *label = "Usage: ";
-    while (!rc) {
-        if (musl_bsd_fmt_printf(f, "%s%s", label, name) < 0 || musl_bsd_fmt_margins(f, body, NULL) ||
-            (compact ? u.has_options && musl_bsd_fmt_puts(f, " [OPTION...]")
-                     : musl_bsd_synopsis_write(&options, f, right))) {
-            rc = -1;
-            break;
-        }
-        for (size_t i = 0; !rc && i < u.count; ++i)
-            rc = operand(f, u.rows + i, right);
-        if (!rc && (musl_bsd_fmt_margins(f, prefix, NULL) || musl_bsd_fmt_putc(f, '\n') == EOF))
-            rc = -1;
-        if (rc || !advance(&u))
-            break;
-        label = "  or:  ";
-        compact = 1;
-    }
-    int saved = errno;
-    free(options.items);
-    free(sections);
-    free(u.rows);
-    int close_rc = musl_bsd_fmt_close(f);
-    if (rc)
-        errno = saved;
-    return rc ? rc : close_rc;
+    return render(stream, root, "", ARGP_HELP_LONG, (struct argp_settings){.columns = c}, gs, gs ? root : NULL);
 }
 
 int musl_bsd_argp_usage(FILE *stream, const struct argp *root, const char *name, size_t right, size_t indent,
                         int compact)
 {
-    return render(stream, root, name, right, indent, compact, NULL);
+    return render(stream, root, name, compact ? ARGP_HELP_SHORT_USAGE : ARGP_HELP_USAGE,
+                  (struct argp_settings){.columns.right = right, .indent = indent}, NULL, NULL);
 }
 
 int musl_bsd_argp_state_usage(FILE *stream, const struct argp_state *state, size_t right, size_t indent, int compact)
@@ -255,6 +282,28 @@ int musl_bsd_argp_state_usage(FILE *stream, const struct argp_state *state, size
     }
     if (!stream || (state->flags & ARGP_NO_ERRS))
         return 0;
-    return render(stream, state->root_argp, state->name ? state->name : "(null)", right, indent, compact,
-                  state->pstate);
+    return render(stream, state->root_argp, state->name ? state->name : "(null)",
+                  compact ? ARGP_HELP_SHORT_USAGE : ARGP_HELP_USAGE,
+                  (struct argp_settings){.columns.right = right, .indent = indent}, state->pstate, state->root_argp);
+}
+
+int musl_bsd_argp_help(FILE *stream, const struct argp *root, const struct argp_state *state, unsigned flags,
+                       const char *name)
+{
+    if (!stream || (state && (state->flags & ARGP_NO_ERRS)))
+        return 0;
+    if (flags & ~(ARGP_HELP_USAGE | ARGP_HELP_SHORT_USAGE | ARGP_HELP_DOC | ARGP_HELP_LONG | ARGP_HELP_SEE)) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (state) {
+        root = state->root_argp;
+        name = state->name;
+    }
+    if (!name)
+        name = "(null)";
+    struct argp_settings layout;
+    if (musl_bsd_argp_read_settings(&layout, state ? state->err_stream : stderr, name))
+        return -1;
+    return render(stream, root, name, flags, layout, state ? state->pstate : NULL, state ? root : NULL);
 }
