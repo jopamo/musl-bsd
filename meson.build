@@ -6,17 +6,40 @@ if host_machine.system() != 'linux' or not meson.can_run_host_binaries()
   error('This first release requires a runnable Linux musl target')
 endif
 # Setup only: verify the libc in use by the selected compiler, not the build OS.
+wrapped = false
+if meson.is_cross_build()
+  runner = find_program('exe_wrapper', required: false)
+  wrapped = runner.found()
+endif
 identity = cc.run('''
   #define _GNU_SOURCE
   #include <dlfcn.h>
+  #include <stdio.h>
   #include <unistd.h>
   int main(void) {
     Dl_info info;
     if (!dladdr(dlsym(RTLD_DEFAULT, "fgetc"), &info) || !info.dli_fname) return 2;
+    #ifdef REPORT_LIBC_PATH
+    return puts(info.dli_fname) == EOF;
+    #else
     execl(info.dli_fname, info.dli_fname, (char *)0);
     return 3;
-  }''', dependencies: cc.find_library('dl', required: false), name: 'identify target libc')
-if not identity.compiled() or identity.returncode() != 1 or not identity.stderr().startswith('musl libc (')
+    #endif
+  }''', args: wrapped ? ['-DREPORT_LIBC_PATH'] : [], dependencies: cc.find_library('dl', required: false),
+  name: 'identify target libc')
+if not identity.compiled()
+  error('Cannot build the target libc identity probe')
+endif
+banner = identity
+if wrapped
+  # A guest exec does not necessarily go through Meson's emulator.
+  path = identity.stdout().strip()
+  if identity.returncode() != 0 or not path.startswith('/') or path.contains('\n')
+    error('Cannot identify the target libc path through the executable wrapper')
+  endif
+  banner = run_command(runner, path, check: false)
+endif
+if banner.returncode() != 1 or not banner.stderr().startswith('musl libc (')
   error('Select a dynamically linking musl C toolchain; target libc not verified')
 endif
 
