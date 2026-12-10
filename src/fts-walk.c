@@ -122,6 +122,37 @@ static FTSENT *sorted(FTS *f, FTSENT *a, size_t count)
     return head;
 }
 
+static void discard_children(FTS *f)
+{
+    drop_list(f, f->fts_child);
+    f->fts_child = NULL;
+    f->fts_options &= ~FTS_NAMEONLY;
+}
+
+/* Growth never changes the identity of an entry. Pending roots still use
+ * their own spelling for access; every visited path shares this buffer. */
+static int reserve_path(FTS *f, unsigned need, FTSENT *active)
+{
+    if (need <= f->fts_pathlen)
+        return 0;
+    unsigned capacity = f->fts_pathlen <= UINT_MAX / 2 ? f->fts_pathlen * 2 : UINT_MAX;
+    if (capacity < need)
+        capacity = need < UINT_MAX ? need + 1 : need;
+    char *path = realloc(f->fts_path, capacity);
+    if (!path)
+        return -1;
+    f->fts_path = path;
+    f->fts_pathlen = capacity;
+    for (FTSENT *p = active; p && p->fts_level >= 0; p = p->fts_parent) {
+        for (FTSENT *e = p; e; e = e->fts_link) {
+            e->fts_path = path;
+            if (e == p || e->fts_level)
+                e->fts_accpath = path;
+        }
+    }
+    return 0;
+}
+
 FTS *fts_open(char *const *argv, int options, int (*compar)(const FTSENT **, const FTSENT **))
 {
     if (!argv || (options & ~FTS_OPTIONMASK)) {
@@ -150,6 +181,7 @@ FTS *fts_open(char *const *argv, int options, int (*compar)(const FTSENT **, con
     w->init.fts_parent = &w->parent;
     w->init.fts_info = FTS_INIT;
     FTSENT **tail = &w->init.fts_link;
+    unsigned need = 1;
     size_t n = 0;
     for (; *argv; ++argv, ++n) {
         if (!**argv) {
@@ -159,11 +191,18 @@ FTS *fts_open(char *const *argv, int options, int (*compar)(const FTSENT **, con
         FTSENT *e = new_entry(f, &w->parent, *argv);
         if (!e)
             goto fail;
+        if (need <= e->fts_namelen)
+            need = e->fts_namelen + 1;
         e->fts_accpath = e->fts_name;
         classify(f, e, AT_FDCWD);
         *tail = e;
         tail = &e->fts_link;
     }
+    if (reserve_path(f, need, NULL) < 0)
+        goto fail;
+    f->fts_path[0] = '\0';
+    for (FTSENT *e = w->init.fts_link; e; e = e->fts_link)
+        e->fts_path = f->fts_path;
     w->init.fts_link = sorted(f, w->init.fts_link, n);
     return f;
 fail:
@@ -176,7 +215,8 @@ fail:
 }
 
 /* Publish only a complete batch, after closing the directory. */
-static FTSENT *discover(FTS *f, FTSENT *p)
+enum listing { DESCENT, FULL, NAMES };
+static FTSENT *discover(FTS *f, FTSENT *p, enum listing mode)
 {
     int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC;
     if (!follows(f, p))
@@ -184,7 +224,7 @@ static FTSENT *discover(FTS *f, FTSENT *p)
     int fd = openat(AT_FDCWD, f->fts_path, flags);
     if (fd < 0) {
         p->fts_errno = errno;
-        p->fts_info = FTS_DNR;
+        p->fts_info = mode == DESCENT ? FTS_DNR : FTS_ERR;
         return NULL;
     }
     FTSENT *list = NULL, **tail = &list;
@@ -200,69 +240,73 @@ static FTSENT *discover(FTS *f, FTSENT *p)
         if (!err)
             err = errno;
         close(fd);
-    } else {
-        for (;;) {
-            errno = 0;
-            struct dirent *de = readdir(dir);
-            if (!de) {
-                err = errno;
-                break;
-            }
-            if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
-                continue;
-            if (p->fts_level == INT_MAX) {
-                err = EOVERFLOW;
-                break;
-            }
-            FTSENT *e = new_entry(f, p, de->d_name);
-            if (!e) {
-                err = errno;
-                break;
-            }
-            classify(f, e, fd);
-            *tail = e;
-            tail = &e->fts_link;
-            ++n;
-        }
-        if (closedir(dir) < 0 && !err)
-            err = errno;
-    }
-    if (err) {
-        drop_list(f, list);
         p->fts_info = FTS_ERR;
         p->fts_errno = errno = err;
         return NULL;
     }
+    unsigned prefix = p->fts_pathlen + (f->fts_path[p->fts_pathlen - 1] != '/');
+    unsigned need = 0;
+    for (;;) {
+        errno = 0;
+        struct dirent *de = readdir(dir);
+        if (!de) {
+            err = errno;
+            break;
+        }
+        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
+            continue;
+        if (p->fts_level == INT_MAX) {
+            err = EOVERFLOW;
+            break;
+        }
+        FTSENT *e = new_entry(f, p, de->d_name);
+        if (!e) {
+            err = errno;
+            break;
+        }
+        if (e->fts_namelen >= UINT_MAX - prefix) {
+            drop(f, e);
+            err = ENAMETOOLONG;
+            break;
+        }
+        e->fts_pathlen = prefix + e->fts_namelen;
+        if (need <= e->fts_pathlen)
+            need = e->fts_pathlen + 1;
+        if (mode == NAMES)
+            e->fts_info = FTS_NSOK;
+        else
+            classify(f, e, fd);
+        *tail = e;
+        tail = &e->fts_link;
+        ++n;
+    }
+    if (closedir(dir) < 0 && !err)
+        err = errno;
+    if (!err && reserve_path(f, need, p) < 0)
+        err = errno;
+    if (err) {
+        drop_list(f, list);
+        p->fts_info = FTS_ERR;
+        f->fts_options |= FTS_STOP;
+        ((struct walk *)f)->stopped = p->fts_errno = errno = err;
+        return NULL;
+    }
+    for (FTSENT *e = list; e; e = e->fts_link)
+        e->fts_path = e->fts_accpath = f->fts_path;
+    errno = 0;
     return sorted(f, list, n);
 }
 
 static FTSENT *visit(FTS *f, FTSENT *e)
 {
-    f->fts_cur = e; /* Own e and its remaining siblings even on failure. */
-    size_t prefix = e->fts_level ? e->fts_parent->fts_pathlen : 0;
+    f->fts_cur = e;
+    unsigned prefix = e->fts_level ? e->fts_parent->fts_pathlen : 0;
     int slash = prefix && f->fts_path[prefix - 1] != '/';
-    if (prefix + slash >= UINT_MAX - e->fts_namelen) {
-        errno = ENAMETOOLONG;
-        goto fail;
-    }
-    unsigned need = prefix + slash + e->fts_namelen + 1;
-    if (need > f->fts_pathlen) {
-        unsigned capacity = f->fts_pathlen <= UINT_MAX / 2 ? 2 * f->fts_pathlen : UINT_MAX;
-        if (capacity < need)
-            capacity = need;
-        char *path = realloc(f->fts_path, capacity);
-        if (!path)
-            goto fail;
-        f->fts_path = path;
-        f->fts_pathlen = capacity;
-        for (FTSENT *p = e->fts_parent; p->fts_level >= 0; p = p->fts_parent)
-            p->fts_path = p->fts_accpath = path;
-    }
     if (slash)
         f->fts_path[prefix++] = '/';
     memcpy(f->fts_path + prefix, e->fts_name, e->fts_namelen + 1);
     e->fts_path = e->fts_accpath = f->fts_path;
-    e->fts_pathlen = need - 1;
+    e->fts_pathlen = prefix + e->fts_namelen;
     if (!e->fts_level) {
         char *leaf = strrchr(e->fts_name, '/');
         if (leaf && (leaf != e->fts_name || leaf[1])) {
@@ -272,10 +316,6 @@ static FTSENT *visit(FTS *f, FTSENT *e)
         f->fts_dev = e->fts_dev;
     }
     return e;
-fail:
-    ((struct walk *)f)->stopped = errno;
-    f->fts_options |= FTS_STOP;
-    return NULL;
 }
 
 FTSENT *fts_read(FTS *f)
@@ -291,7 +331,19 @@ FTSENT *fts_read(FTS *f)
         return NULL;
     }
     if (p->fts_info == FTS_D) {
-        FTSENT *child = p->fts_instr == FTS_SKIP ? NULL : discover(f, p);
+        FTSENT *child = NULL;
+        if (p->fts_instr == FTS_SKIP) {
+            discard_children(f);
+        } else {
+            if (f->fts_options & FTS_NAMEONLY)
+                discard_children(f);
+            child = f->fts_child;
+            f->fts_child = NULL;
+            if (!child)
+                child = discover(f, p, DESCENT);
+            if (w->stopped)
+                return NULL;
+        }
         p->fts_instr = FTS_NOINSTR;
         if (child)
             return visit(f, child);
@@ -320,12 +372,20 @@ FTSENT *fts_children(FTS *f, int instruction)
         errno = EINVAL;
         return NULL;
     }
-    errno = 0;
-    if (f->fts_cur && f->fts_cur->fts_info == FTS_INIT)
-        return f->fts_cur->fts_link;
-    if (f->fts_cur && f->fts_cur->fts_info == FTS_D)
-        errno = ENOTSUP;
-    return NULL;
+    FTSENT *p = f->fts_cur;
+    if (!p || (f->fts_options & FTS_STOP))
+        return NULL;
+    if (p->fts_info == FTS_INIT)
+        return p->fts_link;
+    if (p->fts_info != FTS_D) {
+        errno = 0;
+        return NULL;
+    }
+    discard_children(f);
+    f->fts_child = discover(f, p, instruction == FTS_NAMEONLY ? NAMES : FULL);
+    if (f->fts_child && instruction == FTS_NAMEONLY)
+        f->fts_options |= FTS_NAMEONLY;
+    return f->fts_child;
 }
 
 int fts_set(FTS *f, FTSENT *e, int instruction)
@@ -348,6 +408,7 @@ int fts_close(FTS *f)
         return 0;
     struct walk *w = (struct walk *)f;
     FTSENT *p = f->fts_cur;
+    discard_children(f);
     if (p == &w->init)
         p = p->fts_link;
     while (p && p != &w->parent) {
