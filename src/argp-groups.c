@@ -81,6 +81,15 @@ static int walk(struct stack *s, const struct argp *node, struct argp_lookup_gro
     return 0;
 }
 
+void *musl_bsd_argp_group_input(const struct argp_groups *gs, const struct argp *node)
+{
+    if (gs)
+        for (size_t i = 0; i < gs->count; ++i)
+            if (gs->group[i].definition == node)
+                return gs->group[i].input;
+    return NULL;
+}
+
 int musl_bsd_argp_group_call(struct argp_lookup_group *g, struct argp_state *st, int key, char *arg)
 {
     if (!g->definition->parser)

@@ -1,4 +1,5 @@
 #include "argp-usage.h"
+#include "argp-dispatch.h"
 #include "argp-synopsis.h"
 #include <stdint.h>
 #include <stdlib.h>
@@ -10,6 +11,7 @@ struct pattern {
     size_t parent, digit, sibling;
     size_t index;
     const char *fixed, *next_fixed;
+    void *input;
     int more;
 };
 struct usage {
@@ -76,7 +78,7 @@ static int operand(struct argp_format *f, struct pattern *p, size_t right)
 {
     const struct argp *node = p->node;
     const char *doc = node->args_doc;
-    char *filtered = node->help_filter ? node->help_filter(ARGP_KEY_HELP_ARGS_DOC, doc, NULL) : NULL;
+    char *filtered = node->help_filter ? node->help_filter(ARGP_KEY_HELP_ARGS_DOC, doc, p->input) : NULL;
     const char *s = node->help_filter ? filtered : p->fixed;
     p->more = 0;
     int rc = 0;
@@ -153,8 +155,8 @@ static int collect(const struct usage *u, struct section *sections, struct argp_
     return 0;
 }
 
-int musl_bsd_argp_usage(FILE *stream, const struct argp *root, const char *name, size_t right, size_t indent,
-                        int compact)
+static int render(FILE *stream, const struct argp *root, const char *name, size_t right, size_t indent, int compact,
+                  const struct argp_groups *gs)
 {
     if (!root || !name || indent >= right || right > PTRDIFF_MAX) {
         errno = EINVAL;
@@ -174,6 +176,12 @@ int musl_bsd_argp_usage(FILE *stream, const struct argp *root, const char *name,
         else
             rc = collect(&u, sections, &options);
     }
+    /* Parsing is suspended for the render. Resolve only filtered rows,
+       once even when their text is reevaluated on subsequent lines. */
+    if (!rc && gs)
+        for (size_t i = 0; i < u.count; ++i)
+            if (u.rows[i].node->help_filter)
+                u.rows[i].input = musl_bsd_argp_group_input(gs, u.rows[i].node);
     const char *label = "Usage: ";
     while (!rc) {
         if (musl_bsd_fmt_printf(f, "%s%s", label, name) < 0 || musl_bsd_fmt_margins(f, body, NULL) ||
@@ -199,4 +207,22 @@ int musl_bsd_argp_usage(FILE *stream, const struct argp *root, const char *name,
     if (rc)
         errno = saved;
     return rc ? rc : close_rc;
+}
+
+int musl_bsd_argp_usage(FILE *stream, const struct argp *root, const char *name, size_t right, size_t indent,
+                        int compact)
+{
+    return render(stream, root, name, right, indent, compact, NULL);
+}
+
+int musl_bsd_argp_state_usage(FILE *stream, const struct argp_state *state, size_t right, size_t indent, int compact)
+{
+    if (!state) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (!stream || (state->flags & ARGP_NO_ERRS))
+        return 0;
+    return render(stream, state->root_argp, state->name ? state->name : "(null)", right, indent, compact,
+                  state->pstate);
 }

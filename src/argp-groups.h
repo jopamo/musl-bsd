@@ -50,6 +50,9 @@ struct argp_groups {
     size_t count;
 };
 
+/* First group for this definition, not necessarily the invoking group. */
+void *musl_bsd_argp_group_input(const struct argp_groups *, const struct argp *);
+
 /* init takes an empty owner and a state prepared by the parse driver.
    On failure the owner is empty; on success finish takes ownership. */
 int musl_bsd_argp_groups_init(struct argp_groups *, struct argp_state *, void *);
