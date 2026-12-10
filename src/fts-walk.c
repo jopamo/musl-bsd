@@ -20,20 +20,32 @@ struct record {
     FTSENT entry; /* Variable-length name is last. */
 };
 
-static FTSENT *new_entry(FTSENT *parent, const char *name)
+/* In NOSTAT mode only directory identity survives classification. */
+static size_t entry_offset(const FTS *f)
+{
+    return f->fts_options & FTS_NOSTAT ? 0 : offsetof(struct record, entry);
+}
+
+static int follows(const FTS *f, const FTSENT *e)
+{
+    return (f->fts_options & FTS_LOGICAL) || (!e->fts_level && (f->fts_options & FTS_COMFOLLOW));
+}
+
+static FTSENT *new_entry(const FTS *f, FTSENT *parent, const char *name)
 {
     size_t n = strlen(name);
     if (n >= UINT_MAX || n > (size_t)PTRDIFF_MAX - sizeof(struct record)) {
         errno = ENAMETOOLONG;
         return NULL;
     }
-    struct record *r = calloc(1, sizeof(*r) + n);
-    if (!r)
+    size_t offset = entry_offset(f);
+    char *allocation = calloc(1, offset + sizeof(FTSENT) + n);
+    if (!allocation)
         return NULL;
-    FTSENT *e = &r->entry;
+    FTSENT *e = (FTSENT *)(allocation + offset);
     e->fts_parent = parent;
     e->fts_level = parent->fts_level + 1;
-    e->fts_statp = &r->stat;
+    e->fts_statp = offset ? (struct stat *)allocation : NULL;
     e->fts_symfd = -1;
     e->fts_namelen = n;
     e->fts_instr = FTS_NOINSTR;
@@ -41,25 +53,33 @@ static FTSENT *new_entry(FTSENT *parent, const char *name)
     return e;
 }
 
-static void drop(FTSENT *e)
+static void drop(const FTS *f, FTSENT *e)
 {
-    free((char *)e - offsetof(struct record, entry));
+    free((char *)e - entry_offset(f));
 }
 
-static void drop_list(FTSENT *e)
+static void drop_list(const FTS *f, FTSENT *e)
 {
     while (e) {
         FTSENT *next = e->fts_link;
-        drop(e);
+        drop(f, e);
         e = next;
     }
 }
 
-static void classify(FTSENT *e, int dirfd)
+static void classify(const FTS *f, FTSENT *e, int dirfd)
 {
-    struct stat *st = e->fts_statp;
-    if (fstatat(dirfd, e->fts_name, st, AT_SYMLINK_NOFOLLOW) < 0) {
-        e->fts_errno = errno;
+    struct stat tmp;
+    struct stat *st = e->fts_statp ? e->fts_statp : &tmp;
+    int follow = follows(f, e);
+    if (fstatat(dirfd, e->fts_name, st, follow ? 0 : AT_SYMLINK_NOFOLLOW) < 0) {
+        int err = errno;
+        if (follow && fstatat(dirfd, e->fts_name, st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISLNK(st->st_mode)) {
+            e->fts_info = FTS_SLNONE;
+            return;
+        }
+        memset(st, 0, sizeof(*st));
+        e->fts_errno = err;
         e->fts_info = FTS_NS;
     } else if (S_ISDIR(st->st_mode)) {
         e->fts_ino = st->st_ino;
@@ -108,7 +128,13 @@ FTS *fts_open(char *const *argv, int options, int (*compar)(const FTSENT **, con
         errno = EINVAL;
         return NULL;
     }
-    if (!(options & FTS_NOCHDIR) || (options & ~(FTS_PHYSICAL | FTS_NOCHDIR))) {
+    if (options & FTS_LOGICAL)
+        options = (options & ~FTS_PHYSICAL) | FTS_NOCHDIR;
+    else
+        options |= FTS_PHYSICAL;
+    if (!(options & FTS_NOCHDIR) ||
+        (options & ~(FTS_PHYSICAL | FTS_LOGICAL | FTS_COMFOLLOW | FTS_NOCHDIR | FTS_NOSTAT)) ||
+        ((options & FTS_PHYSICAL) && (options & FTS_NOSTAT))) {
         errno = ENOTSUP;
         return NULL;
     }
@@ -116,7 +142,7 @@ FTS *fts_open(char *const *argv, int options, int (*compar)(const FTSENT **, con
     if (!w)
         return NULL;
     FTS *f = &w->pub;
-    f->fts_options = options | FTS_PHYSICAL;
+    f->fts_options = options;
     f->fts_rfd = -1;
     f->fts_compar = compar;
     f->fts_cur = &w->init;
@@ -130,11 +156,11 @@ FTS *fts_open(char *const *argv, int options, int (*compar)(const FTSENT **, con
             errno = ENOENT;
             goto fail;
         }
-        FTSENT *e = new_entry(&w->parent, *argv);
+        FTSENT *e = new_entry(f, &w->parent, *argv);
         if (!e)
             goto fail;
         e->fts_accpath = e->fts_name;
-        classify(e, AT_FDCWD);
+        classify(f, e, AT_FDCWD);
         *tail = e;
         tail = &e->fts_link;
     }
@@ -152,7 +178,10 @@ fail:
 /* Publish only a complete batch, after closing the directory. */
 static FTSENT *discover(FTS *f, FTSENT *p)
 {
-    int fd = openat(AT_FDCWD, f->fts_path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC;
+    if (!follows(f, p))
+        flags |= O_NOFOLLOW;
+    int fd = openat(AT_FDCWD, f->fts_path, flags);
     if (fd < 0) {
         p->fts_errno = errno;
         p->fts_info = FTS_DNR;
@@ -185,12 +214,12 @@ static FTSENT *discover(FTS *f, FTSENT *p)
                 err = EOVERFLOW;
                 break;
             }
-            FTSENT *e = new_entry(p, de->d_name);
+            FTSENT *e = new_entry(f, p, de->d_name);
             if (!e) {
                 err = errno;
                 break;
             }
-            classify(e, fd);
+            classify(f, e, fd);
             *tail = e;
             tail = &e->fts_link;
             ++n;
@@ -199,7 +228,7 @@ static FTSENT *discover(FTS *f, FTSENT *p)
             err = errno;
     }
     if (err) {
-        drop_list(list);
+        drop_list(f, list);
         p->fts_info = FTS_ERR;
         p->fts_errno = errno = err;
         return NULL;
@@ -272,7 +301,7 @@ FTSENT *fts_read(FTS *f)
     }
     FTSENT *next = p->fts_link, *parent = p->fts_parent;
     if (p != &w->init)
-        drop(p);
+        drop(f, p);
     if (next)
         return visit(f, next);
     if (parent != &w->parent) {
@@ -323,7 +352,7 @@ int fts_close(FTS *f)
         p = p->fts_link;
     while (p && p != &w->parent) {
         FTSENT *parent = p->fts_parent;
-        drop_list(p);
+        drop_list(f, p);
         p = parent;
     }
     free(f->fts_path);
