@@ -2,6 +2,7 @@
 #define MUSL_BSD_NATIVE_OBSTACK_H
 
 #include <errno.h>
+#include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -52,6 +53,8 @@ void _obstack_newchunk(struct obstack *, size_t);
 void _obstack_free(struct obstack *, void *);
 size_t _obstack_memory_used(struct obstack *);
 size_t obstack_calculate_object_size(struct obstack *);
+int obstack_vprintf(struct obstack *, const char *, va_list) __attribute__((__format__(__printf__, 2, 0)));
+int obstack_printf(struct obstack *, const char *, ...) __attribute__((__format__(__printf__, 2, 3)));
 #ifdef __cplusplus
 }
 #endif
