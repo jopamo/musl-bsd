@@ -41,6 +41,22 @@ if not cc.has_header('readpassphrase.h') and not cc.has_function('readpassphrase
   sources += 'src/terminal-input.c'
   public_headers += 'include/musl-bsd/readpassphrase.h'
 endif
+other_obstack = cc.has_header('obstack.h')
+foreach fn : ['_obstack_begin', '_obstack_begin_1', '_obstack_newchunk', '_obstack_free',
+              '_obstack_memory_used', 'obstack_calculate_object_size']
+  other_obstack = other_obstack or cc.has_function(fn)
+endforeach
+foreach decl : [['int', 'obstack_exit_failure'], ['handler_fn', 'obstack_alloc_failed_handler']]
+  if not other_obstack
+    other_obstack = cc.links('typedef void (*handler_fn)(void); extern ' + ' '.join(decl) +
+                             '; void *volatile p = &' + decl[1] + '; int main(void) { return p == 0; }',
+                             name: 'target provides ' + decl[1])
+  endif
+endforeach
+if not other_obstack
+  sources += 'src/obstack-chunks.c'
+  public_headers += 'include/musl-bsd/obstack.h'
+endif
 # The syscall word layout is qualified only for the LP64 x86-64 ABI.
 # Do not shadow an existing (even partial) target pidfd provider.
 if cc.get_define('__x86_64__') != '' and cc.get_define('__LP64__') != ''
