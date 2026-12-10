@@ -223,6 +223,10 @@ static int compose(struct argp_format *f, struct usage *u, struct argp_synopsis 
             printed |= rc;
         }
     }
+    if ((flags & ARGP_HELP_BUG_ADDR) && musl_bsd_argp_program_bug_address &&
+        ((printed && musl_bsd_fmt_putc(f, '\n') == EOF) ||
+         musl_bsd_fmt_printf(f, "Report bugs to %s.\n", musl_bsd_argp_program_bug_address) < 0))
+        return -1;
     return 0;
 }
 
@@ -292,7 +296,8 @@ int musl_bsd_argp_help(FILE *stream, const struct argp *root, const struct argp_
 {
     if (!stream || (state && (state->flags & ARGP_NO_ERRS)))
         return 0;
-    if (flags & ~(ARGP_HELP_USAGE | ARGP_HELP_SHORT_USAGE | ARGP_HELP_DOC | ARGP_HELP_LONG | ARGP_HELP_SEE)) {
+    if (flags & ~(ARGP_HELP_USAGE | ARGP_HELP_SHORT_USAGE | ARGP_HELP_DOC | ARGP_HELP_LONG | ARGP_HELP_SEE |
+                  ARGP_HELP_BUG_ADDR)) {
         errno = EINVAL;
         return -1;
     }
