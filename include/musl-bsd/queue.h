@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#if defined(SLIST_HEAD) || defined(LIST_HEAD) || defined(SIMPLEQ_HEAD) || defined(STAILQ_HEAD)
+#if defined(SLIST_HEAD) || defined(LIST_HEAD) || defined(SIMPLEQ_HEAD) || defined(STAILQ_HEAD) || defined(TAILQ_HEAD)
 #error "select only one queue provider"
 #endif
 
@@ -235,5 +235,95 @@
     STAILQ_EMPTY(__mb_q) ? (struct type *)0 : \
         (struct type *)((uintptr_t)__mb_q->stqh_last - offsetof(struct type, field.stqe_next)); \
 })
+
+#define TAILQ_HEAD(name, type) struct name { struct type *tqh_first; struct type **tqh_last; }
+#define TAILQ_ENTRY(type) struct { struct type *tqe_next; struct type **tqe_prev; }
+#define TAILQ_HEAD_INITIALIZER(head) { NULL, &(head).tqh_first }
+#define TAILQ_END(head) NULL
+#define TAILQ_FIRST(head) ((head)->tqh_first)
+#define TAILQ_NEXT(node, field) ((node)->field.tqe_next)
+#define TAILQ_EMPTY(head) (TAILQ_FIRST(head) == NULL)
+#define TAILQ_INIT(head) MUSL_BSD_FIFO_INIT(head, tqh_first, tqh_last)
+
+/* A slot is the first member of either layout. At the second member's
+   address load the actual node **, not a head struct overlaid on an entry.
+   For the sentinel this leads back to the terminal null link. */
+#define MUSL_BSD_TAILQ_BACK(slot, name) \
+    (**(__typeof__(((struct name *)0)->tqh_last) *) \
+        ((uintptr_t)(slot) + offsetof(struct name, tqh_last)))
+#define TAILQ_LAST(head, name) MUSL_BSD_TAILQ_BACK((head)->tqh_last, name)
+#define TAILQ_PREV(node, name, field) MUSL_BSD_TAILQ_BACK((node)->field.tqe_prev, name)
+#define TAILQ_FOREACH(cur, head, field) \
+    MUSL_BSD_QUEUE_FOREACH(cur, TAILQ_FIRST(head), TAILQ_NEXT(cur, field))
+#define TAILQ_FOREACH_SAFE(cur, head, field, saved) \
+    MUSL_BSD_QUEUE_FOREACH_SAFE(cur, TAILQ_FIRST(head), TAILQ_NEXT(cur, field), saved)
+#define TAILQ_FOREACH_REVERSE(cur, head, name, field) \
+    MUSL_BSD_QUEUE_FOREACH(cur, TAILQ_LAST(head, name), TAILQ_PREV(cur, name, field))
+#define TAILQ_FOREACH_REVERSE_SAFE(cur, head, name, field, saved) \
+    MUSL_BSD_QUEUE_FOREACH_SAFE(cur, TAILQ_LAST(head, name), TAILQ_PREV(cur, name, field), saved)
+
+/* An outgoing link is tracked by its successor, or by the head at end. */
+#define MUSL_BSD_TAILQ_BACKLINK(q, after, field) \
+    ((after) != NULL ? &(after)->field.tqe_prev : &(q)->tqh_last)
+#define MUSL_BSD_TAILQ_ATTACH(member, incoming, after, backlink, field) do { \
+    (member)->field.tqe_prev = (incoming); \
+    (member)->field.tqe_next = (after); \
+    *(backlink) = &(member)->field.tqe_next; \
+    *(member)->field.tqe_prev = (member); \
+} while (0)
+#define MUSL_BSD_TAILQ_INSERT(q, slot, node, field) do { \
+    __typeof__((q)->tqh_last) __mb_in = (slot); \
+    __typeof__(*__mb_in) __mb_after = *__mb_in, __mb_new = (node); \
+    MUSL_BSD_TAILQ_ATTACH(__mb_new, __mb_in, __mb_after, \
+                          MUSL_BSD_TAILQ_BACKLINK(q, __mb_after, field), field); \
+} while (0)
+#define TAILQ_INSERT_HEAD(head, node, field) do { \
+    __typeof__(&*(head)) __mb_q = (head); \
+    MUSL_BSD_TAILQ_INSERT(__mb_q, &__mb_q->tqh_first, node, field); \
+} while (0)
+#define TAILQ_INSERT_AFTER(head, pos, node, field) do { \
+    __typeof__(&*(head)) __mb_q = (head); \
+    MUSL_BSD_TAILQ_INSERT(__mb_q, &TAILQ_NEXT(pos, field), node, field); \
+} while (0)
+#define TAILQ_INSERT_TAIL(head, node, field) do { \
+    __typeof__(&*(head)) __mb_q = (head); \
+    __typeof__(__mb_q->tqh_first) __mb_new = (node); \
+    MUSL_BSD_TAILQ_ATTACH(__mb_new, __mb_q->tqh_last, NULL, &__mb_q->tqh_last, field); \
+} while (0)
+#define TAILQ_INSERT_BEFORE(pos, node, field) do { \
+    __typeof__(&*(pos)) __mb_after = (pos); \
+    __typeof__(__mb_after->field.tqe_next) __mb_new = (node); \
+    MUSL_BSD_TAILQ_ATTACH(__mb_new, __mb_after->field.tqe_prev, __mb_after, \
+                          &__mb_after->field.tqe_prev, field); \
+} while (0)
+#define MUSL_BSD_TAILQ_INVALIDATE(entry) do { \
+    _Q_INVALIDATE((entry)->tqe_prev); \
+    _Q_INVALIDATE((entry)->tqe_next); \
+} while (0)
+#define TAILQ_REMOVE(head, node, field) do { \
+    __typeof__(&*(head)) __mb_q = (head); \
+    __typeof__(&(node)->field) __mb_old = &(node)->field; \
+    *MUSL_BSD_TAILQ_BACKLINK(__mb_q, __mb_old->tqe_next, field) = __mb_old->tqe_prev; \
+    *__mb_old->tqe_prev = __mb_old->tqe_next; \
+    MUSL_BSD_TAILQ_INVALIDATE(__mb_old); \
+} while (0)
+#define TAILQ_REPLACE(head, old, node, field) do { \
+    __typeof__(&*(head)) __mb_q = (head); \
+    __typeof__(&(old)->field) __mb_old = &(old)->field; \
+    __typeof__(__mb_q->tqh_first) __mb_new = (node); \
+    MUSL_BSD_TAILQ_ATTACH(__mb_new, __mb_old->tqe_prev, __mb_old->tqe_next, \
+                          MUSL_BSD_TAILQ_BACKLINK(__mb_q, __mb_old->tqe_next, field), field); \
+    MUSL_BSD_TAILQ_INVALIDATE(__mb_old); \
+} while (0)
+#define TAILQ_CONCAT(dst, src, field) do { \
+    __typeof__(&*(dst)) __mb_dst = (dst); \
+    __typeof__(&*(src)) __mb_src = (src); \
+    if (!TAILQ_EMPTY(__mb_src)) { \
+        __mb_src->tqh_first->field.tqe_prev = __mb_dst->tqh_last; \
+        *__mb_dst->tqh_last = __mb_src->tqh_first; \
+        __mb_dst->tqh_last = __mb_src->tqh_last; \
+        TAILQ_INIT(__mb_src); \
+    } \
+} while (0)
 
 #endif
