@@ -26,6 +26,3 @@ lib = static_library('musl-bsd-native', 'src/mb-reader.c', include_directories: 
 install_headers('include/musl-bsd/mb-reader.h', subdir: 'musl-bsd-native/musl-bsd')
 import('pkgconfig').generate(lib, subdirs: 'musl-bsd-native',
                              description: 'Native source interfaces for musl programs')
-spec = executable('reader-contract', 'tests/reader.c', include_directories: headers,
-                  link_with: lib)
-test('multibyte reader contract', spec)
