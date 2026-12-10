@@ -3,7 +3,7 @@
 
 #include <stddef.h>
 
-#if defined(SLIST_HEAD) || defined(LIST_HEAD)
+#if defined(SLIST_HEAD) || defined(LIST_HEAD) || defined(SIMPLEQ_HEAD)
 #error "select only one queue provider"
 #endif
 
@@ -110,6 +110,72 @@
     __typeof__(__mb_entry->le_next) __mb_new = (node); \
     MUSL_BSD_LIST_LINK(__mb_entry->le_prev, __mb_new, __mb_entry->le_next, field); \
     MUSL_BSD_LIST_INVALIDATE(__mb_entry); \
+} while (0)
+
+#define SIMPLEQ_HEAD(name, type) struct name { struct type *sqh_first; struct type **sqh_last; }
+#define SIMPLEQ_ENTRY(type) struct { struct type *sqe_next; }
+#define SIMPLEQ_HEAD_INITIALIZER(head) { NULL, &(head).sqh_first }
+#define SIMPLEQ_END(head) NULL
+#define SIMPLEQ_FIRST(head) ((head)->sqh_first)
+#define SIMPLEQ_NEXT(node, field) ((node)->field.sqe_next)
+#define SIMPLEQ_EMPTY(head) (SIMPLEQ_FIRST(head) == NULL)
+#define SIMPLEQ_FOREACH(cur, head, field) \
+    MUSL_BSD_QUEUE_FOREACH(cur, SIMPLEQ_FIRST(head), SIMPLEQ_NEXT(cur, field))
+#define SIMPLEQ_FOREACH_SAFE(cur, head, field, saved) \
+    MUSL_BSD_QUEUE_FOREACH_SAFE(cur, SIMPLEQ_FIRST(head), SIMPLEQ_NEXT(cur, field), saved)
+
+#define SIMPLEQ_INIT(head) do { \
+    __typeof__(&*(head)) __mb_q = (head); \
+    __mb_q->sqh_first = NULL; \
+    __mb_q->sqh_last = &__mb_q->sqh_first; \
+} while (0)
+
+/* The tail slot is the unique link containing NULL, even in an empty
+   queue. Only a splice at the end changes the address of that slot. */
+#define MUSL_BSD_SIMPLEQ_INSERT(q, slot, node, field) do { \
+    __typeof__((q)->sqh_last) __mb_slot = (slot); \
+    __typeof__((q)->sqh_first) __mb_new = (node); \
+    SIMPLEQ_NEXT(__mb_new, field) = *__mb_slot; \
+    *__mb_slot = __mb_new; \
+    if (SIMPLEQ_NEXT(__mb_new, field) == NULL) \
+        (q)->sqh_last = &SIMPLEQ_NEXT(__mb_new, field); \
+} while (0)
+#define SIMPLEQ_INSERT_HEAD(head, node, field) do { \
+    __typeof__(&*(head)) __mb_q = (head); \
+    MUSL_BSD_SIMPLEQ_INSERT(__mb_q, &__mb_q->sqh_first, node, field); \
+} while (0)
+#define SIMPLEQ_INSERT_AFTER(head, prev, node, field) do { \
+    __typeof__(&*(head)) __mb_q = (head); \
+    MUSL_BSD_SIMPLEQ_INSERT(__mb_q, &SIMPLEQ_NEXT(prev, field), node, field); \
+} while (0)
+#define SIMPLEQ_INSERT_TAIL(head, node, field) do { \
+    __typeof__(&*(head)) __mb_q = (head); \
+    __typeof__(__mb_q->sqh_first) __mb_new = (node); \
+    SIMPLEQ_NEXT(__mb_new, field) = NULL; \
+    *__mb_q->sqh_last = __mb_new; \
+    __mb_q->sqh_last = &SIMPLEQ_NEXT(__mb_new, field); \
+} while (0)
+#define MUSL_BSD_SIMPLEQ_UNLINK(q, slot, field) do { \
+    __typeof__((q)->sqh_last) __mb_slot = (slot); \
+    *__mb_slot = SIMPLEQ_NEXT(*__mb_slot, field); \
+    if (*__mb_slot == NULL) (q)->sqh_last = __mb_slot; \
+} while (0)
+#define SIMPLEQ_REMOVE_HEAD(head, field) do { \
+    __typeof__(&*(head)) __mb_q = (head); \
+    MUSL_BSD_SIMPLEQ_UNLINK(__mb_q, &__mb_q->sqh_first, field); \
+} while (0)
+#define SIMPLEQ_REMOVE_AFTER(head, prev, field) do { \
+    __typeof__(&*(head)) __mb_q = (head); \
+    MUSL_BSD_SIMPLEQ_UNLINK(__mb_q, &SIMPLEQ_NEXT(prev, field), field); \
+} while (0)
+#define SIMPLEQ_CONCAT(dst, src) do { \
+    __typeof__(&*(dst)) __mb_dst = (dst); \
+    __typeof__(&*(src)) __mb_src = (src); \
+    if (!SIMPLEQ_EMPTY(__mb_src)) { \
+        *__mb_dst->sqh_last = __mb_src->sqh_first; \
+        __mb_dst->sqh_last = __mb_src->sqh_last; \
+        SIMPLEQ_INIT(__mb_src); \
+    } \
 } while (0)
 
 #endif
