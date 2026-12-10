@@ -1,22 +1,8 @@
 #ifndef MUSL_BSD_NATIVE_ARGP_LOOKUP_H
 #define MUSL_BSD_NATIVE_ARGP_LOOKUP_H
 
+#include <musl-bsd/argp.h>
 #include <stddef.h>
-
-struct argp_option {
-    const char *name;
-    int key;
-    const char *arg;
-    int flags;
-    const char *doc;
-    int group;
-};
-
-#define OPTION_ARG_OPTIONAL 0x01
-#define OPTION_HIDDEN 0x02
-#define OPTION_ALIAS 0x04
-#define OPTION_DOC 0x08
-#define OPTION_NO_USAGE 0x10
 
 /* Groups in callback discovery order; tables and match pointers are borrowed. */
 struct argp_lookup_group {

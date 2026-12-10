@@ -297,7 +297,7 @@ int musl_bsd_argp_help(FILE *stream, const struct argp *root, const struct argp_
     if (!stream || (state && (state->flags & ARGP_NO_ERRS)))
         return 0;
     if (flags & ~(ARGP_HELP_USAGE | ARGP_HELP_SHORT_USAGE | ARGP_HELP_DOC | ARGP_HELP_LONG | ARGP_HELP_SEE |
-                  ARGP_HELP_BUG_ADDR)) {
+                  ARGP_HELP_BUG_ADDR | ARGP_HELP_LONG_ONLY)) {
         errno = EINVAL;
         return -1;
     }
@@ -314,4 +314,9 @@ int musl_bsd_argp_help(FILE *stream, const struct argp *root, const struct argp_
     if (musl_bsd_argp_read_settings(&layout, state ? state->err_stream : stderr, name))
         return -1;
     return render(stream, root, name, flags, layout, state ? state->pstate : NULL, state ? root : NULL);
+}
+
+void argp_help(const struct argp *root, FILE *stream, unsigned flags, char *name)
+{
+    musl_bsd_argp_help(stream, root, NULL, flags & ~(ARGP_HELP_EXIT_ERR | ARGP_HELP_EXIT_OK), name);
 }

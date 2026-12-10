@@ -84,7 +84,7 @@ static_library('argp-core', ['src/argp-lookup.c', 'src/argp-cursor.c', 'src/argp
                              'src/argp-cli.c', 'src/argp-dispatch.c', 'src/argp-format.c', 'src/argp-synopsis.c', 'src/argp-help-rows.c',
                              'src/argp-settings.c', 'src/argp-report.c', 'src/argp-doc.c', 'src/argp-usage.c'],
                pic: true, gnu_symbol_visibility: 'hidden',
-               build_by_default: false, install: false)
+               include_directories: headers, build_by_default: false, install: false)
 lib = static_library('musl-bsd-native', sources, include_directories: headers,
                      pic: true, gnu_symbol_visibility: 'hidden', install: true)
 install_headers(public_headers, subdir: 'musl-bsd-native/musl-bsd')

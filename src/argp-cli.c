@@ -1,4 +1,4 @@
-#include "argp-cli.h"
+#include "argp-dispatch.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -13,10 +13,10 @@ static int control(int key, char *value, struct argp_state *s)
 {
     switch (key) {
     case '?':
-        musl_bsd_argp_state_help(s, s->out_stream, ARGP_HELP_STD_HELP);
+        argp_state_help(s, s->out_stream, ARGP_HELP_STD_HELP);
         return 0;
     case USAGE:
-        musl_bsd_argp_state_help(s, s->out_stream, ARGP_HELP_USAGE | ARGP_HELP_EXIT_OK);
+        argp_state_help(s, s->out_stream, ARGP_HELP_USAGE | ARGP_HELP_EXIT_OK);
         return 0;
     case NAME: {
         char *slash = strrchr(value, '/');
@@ -29,7 +29,7 @@ static int control(int key, char *value, struct argp_state *s)
         if (argp_program_version_hook)
             argp_program_version_hook(s->out_stream, s);
         else if (!argp_program_version)
-            musl_bsd_argp_error(s, "(PROGRAM ERROR) No version known!?");
+            argp_error(s, "(PROGRAM ERROR) No version known!?");
         else if (s->out_stream)
             fprintf(s->out_stream, "%s\n", argp_program_version);
         if (!(s->flags & ARGP_NO_EXIT))
@@ -40,7 +40,7 @@ static int control(int key, char *value, struct argp_state *s)
     }
 }
 
-int musl_bsd_argp_parse(const struct argp *root, int argc, char **argv, unsigned flags, int *end, void *input)
+int argp_parse(const struct argp *root, int argc, char **argv, unsigned flags, int *end, void *input)
 {
     if (flags & ARGP_NO_HELP)
         return musl_bsd_argp_dispatch(root, argc, argv, flags, end, input);

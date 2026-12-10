@@ -1,11 +1,11 @@
 #define _GNU_SOURCE
-#include "argp-report.h"
+#include "argp-help.h"
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 
-int musl_bsd_argp_err_exit_status = 64;
+int argp_err_exit_status = 64;
 
 static const char *program(const struct argp_state *s)
 {
@@ -18,22 +18,22 @@ static FILE *errors(const struct argp_state *s)
     return !s ? stderr : s->flags & ARGP_NO_ERRS ? NULL : s->err_stream;
 }
 
-void musl_bsd_argp_state_help(const struct argp_state *s, FILE *out, unsigned flags)
+void argp_state_help(const struct argp_state *s, FILE *out, unsigned flags)
 {
     if (!out || (s && (s->flags & ARGP_NO_ERRS)))
         return;
     musl_bsd_argp_help(out, NULL, s, flags & ~(ARGP_HELP_EXIT_ERR | ARGP_HELP_EXIT_OK), program(s));
     if (!s || !(s->flags & ARGP_NO_EXIT)) {
         if (flags & ARGP_HELP_EXIT_ERR)
-            exit(musl_bsd_argp_err_exit_status);
+            exit(argp_err_exit_status);
         if (flags & ARGP_HELP_EXIT_OK)
             exit(0);
     }
 }
 
-void musl_bsd_argp_usage_message(const struct argp_state *s)
+void argp_usage(const struct argp_state *s)
 {
-    musl_bsd_argp_state_help(s, stderr, ARGP_HELP_STD_USAGE);
+    argp_state_help(s, stderr, ARGP_HELP_STD_USAGE);
 }
 
 static void unlock(void *file)
@@ -60,7 +60,7 @@ static void message(FILE *out, const struct argp_state *s, int errnum, const cha
     pthread_cleanup_pop(1);
 }
 
-void musl_bsd_argp_failure(const struct argp_state *s, int status, int errnum, const char *fmt, ...)
+void argp_failure(const struct argp_state *s, int status, int errnum, const char *fmt, ...)
 {
     FILE *out = errors(s);
     if (!out)
@@ -73,7 +73,7 @@ void musl_bsd_argp_failure(const struct argp_state *s, int status, int errnum, c
         exit(status);
 }
 
-void musl_bsd_argp_error(const struct argp_state *s, const char *fmt, ...)
+void argp_error(const struct argp_state *s, const char *fmt, ...)
 {
     FILE *out = errors(s);
     if (!out)
@@ -83,5 +83,5 @@ void musl_bsd_argp_error(const struct argp_state *s, const char *fmt, ...)
     message(out, s, 0, fmt, ap, 1);
     va_end(ap);
     if (!s || !(s->flags & ARGP_NO_EXIT))
-        exit(musl_bsd_argp_err_exit_status);
+        exit(argp_err_exit_status);
 }

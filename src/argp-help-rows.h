@@ -3,9 +3,6 @@
 
 #include "argp-groups.h"
 
-#define ARGP_KEY_HELP_HEADER 0x2000003
-#define ARGP_KEY_HELP_DUP_ARGS_NOTE 0x2000005
-
 struct argp_columns {
     size_t right, short_opt, long_opt, doc_opt, text, header;
     int duplicate_args, duplicate_note;

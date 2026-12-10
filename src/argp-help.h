@@ -5,19 +5,6 @@
 #include "argp-usage.h"
 #include "argp-dispatch.h"
 
-#define ARGP_HELP_USAGE 0x01
-#define ARGP_HELP_SHORT_USAGE 0x02
-#define ARGP_HELP_SEE 0x04
-#define ARGP_HELP_LONG 0x08
-#define ARGP_HELP_PRE_DOC 0x10
-#define ARGP_HELP_POST_DOC 0x20
-#define ARGP_HELP_DOC (ARGP_HELP_PRE_DOC | ARGP_HELP_POST_DOC)
-#define ARGP_HELP_BUG_ADDR 0x40
-extern const char *argp_program_bug_address;
-#define ARGP_KEY_HELP_PRE_DOC 0x2000001
-#define ARGP_KEY_HELP_POST_DOC 0x2000002
-#define ARGP_KEY_HELP_EXTRA 0x2000004
-
 struct argp_settings {
     struct argp_columns columns;
     size_t indent;

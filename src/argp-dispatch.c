@@ -1,7 +1,6 @@
 #define _GNU_SOURCE
 #include "argp-dispatch.h"
 #include "argp-cursor.h"
-#include "argp-report.h"
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
@@ -54,19 +53,19 @@ static void option_error(struct argp_state *s, const struct argp_event *e, int p
     switch (e->kind) {
     case ARGP_UNKNOWN_OPTION:
         if (e->short_form)
-            musl_bsd_argp_error(s, "%s option -- '%c'", posix ? "illegal" : "invalid", *e->spelling);
+            argp_error(s, "%s option -- '%c'", posix ? "illegal" : "invalid", *e->spelling);
         else
-            musl_bsd_argp_error(s, "unrecognized option '%s'", e->spelling);
+            argp_error(s, "unrecognized option '%s'", e->spelling);
         break;
     case ARGP_AMBIGUOUS_OPTION:
-        musl_bsd_argp_error(s, "option '%s' is ambiguous", e->spelling);
+        argp_error(s, "option '%s' is ambiguous", e->spelling);
         break;
     case ARGP_MISSING_VALUE:
     case ARGP_UNEXPECTED_VALUE:
         if (e->short_form)
-            musl_bsd_argp_error(s, "option requires an argument -- '%c'", *e->spelling);
+            argp_error(s, "option requires an argument -- '%c'", *e->spelling);
         else
-            musl_bsd_argp_error(s, "option '%s%s' %s an argument", e->spelling[1] == '-' ? "--" : "-",
+            argp_error(s, "option '%s%s' %s an argument", e->spelling[1] == '-' ? "--" : "-",
                                 e->match.option->name, e->kind == ARGP_MISSING_VALUE ? "requires" : "doesn't allow");
         break;
     default:
@@ -117,7 +116,7 @@ int musl_bsd_argp_dispatch(const struct argp *root, int argc, char **argv, unsig
             err = operand(&gs, &s, &c, e.value);
             if (err == ARGP_ERR_UNKNOWN) {
                 if (!end && s.next != s.argc)
-                    musl_bsd_argp_error(&s, "Too many arguments");
+                    argp_error(&s, "Too many arguments");
                 err = 0; /* finish returns the remaining index, if requested */
                 break;
             }
@@ -125,7 +124,7 @@ int musl_bsd_argp_dispatch(const struct argp *root, int argc, char **argv, unsig
             size_t i = (size_t)(e.match.group - gs.group);
             err = musl_bsd_argp_group_call(gs.group + i, &s, e.match.option->key, e.value);
             if (err == ARGP_ERR_UNKNOWN)
-                musl_bsd_argp_state_help(&s, s.err_stream, ARGP_HELP_STD_ERR);
+                argp_state_help(&s, s.err_stream, ARGP_HELP_STD_ERR);
         } else {
             option_error(&s, &e, posix);
             err = EINVAL;
