@@ -4,7 +4,7 @@
 #include <errno.h>
 #include <unistd.h>
 
-/* LP64 x86-64 musl reads six long words, including unused slots.
+/* The supported LP64 musl ABIs read six long words, including unused slots.
    These operations return a descriptor, zero, or -1 with errno. */
 static inline int linux_fd_call(long nr, long a, long b, long c, long d, long e)
 {

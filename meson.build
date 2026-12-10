@@ -82,9 +82,10 @@ if not other_obstack
               'src/obstack-xmalloc.c', 'src/obstack-xmalloc-failed.c']
   public_headers += 'include/musl-bsd/obstack.h'
 endif
-# The syscall word layout is qualified only for the LP64 x86-64 ABI.
+# Only enable ABIs with a verified six-word syscall boundary.
 # Do not shadow an existing (even partial) target pidfd provider.
-if cc.get_define('__x86_64__') != '' and cc.get_define('__LP64__') != ''
+fd_abi = cc.get_define('__x86_64__') != '' or cc.get_define('__AARCH64EL__') != ''
+if fd_abi and cc.get_define('__LP64__') != ''
   libc_pidfd = cc.has_header('sys/pidfd.h')
   foreach fn : ['pidfd_open', 'pidfd_getfd', 'pidfd_send_signal']
     libc_pidfd = libc_pidfd or cc.has_function(fn)
