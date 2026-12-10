@@ -349,8 +349,11 @@ FTSENT *fts_read(FTS *f)
     }
     int instruction = p->fts_instr;
     p->fts_instr = FTS_NOINSTR;
-    if (instruction == FTS_FOLLOW && (p->fts_info == FTS_SL || p->fts_info == FTS_SLNONE)) {
-        classify(p, AT_FDCWD, p->fts_accpath, 1);
+    if (instruction == FTS_AGAIN ||
+        (instruction == FTS_FOLLOW && (p->fts_info == FTS_SL || p->fts_info == FTS_SLNONE))) {
+        if (instruction == FTS_AGAIN)
+            discard_children(f);
+        classify(p, AT_FDCWD, p->fts_accpath, instruction == FTS_FOLLOW || (f->fts_options & FTS_LOGICAL));
         if (!p->fts_level)
             f->fts_dev = p->fts_dev;
         return p;
@@ -419,7 +422,9 @@ int fts_set(FTS *f, FTSENT *e, int instruction)
         return 1;
     }
     int pending = f->fts_child && !(f->fts_options & FTS_NAMEONLY) && e->fts_parent == f->fts_cur;
-    if (instruction == FTS_AGAIN || (e != f->fts_cur && (!pending || instruction == FTS_SKIP))) {
+    struct walk *w = (struct walk *)f;
+    int root = f->fts_cur == &w->init && e->fts_parent == &w->parent;
+    if (e == &w->init || (e != f->fts_cur && !root && (!pending || instruction == FTS_SKIP))) {
         errno = ENOTSUP;
         return -1;
     }
