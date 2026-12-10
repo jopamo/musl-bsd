@@ -3,8 +3,8 @@
 
 #include <stddef.h>
 
-#ifdef SLIST_HEAD
-#error "select only one SLIST provider"
+#if defined(SLIST_HEAD) || defined(LIST_HEAD)
+#error "select only one queue provider"
 #endif
 
 #define SLIST_HEAD(name, type) struct name { struct type *slh_first; }
@@ -16,11 +16,14 @@
 #define SLIST_EMPTY(head) (SLIST_FIRST(head) == NULL)
 #define SLIST_INIT(head) ((void)(SLIST_FIRST(head) = NULL))
 
+#define MUSL_BSD_QUEUE_FOREACH(cur, first, next) \
+    for ((cur) = (first); (cur) != NULL; (cur) = (next))
+#define MUSL_BSD_QUEUE_FOREACH_SAFE(cur, first, next, saved) \
+    for ((cur) = (first); (cur) != NULL && ((saved) = (next), 1); (cur) = (saved))
 #define SLIST_FOREACH(cur, head, field) \
-    for ((cur) = SLIST_FIRST(head); (cur) != NULL; (cur) = SLIST_NEXT(cur, field))
+    MUSL_BSD_QUEUE_FOREACH(cur, SLIST_FIRST(head), SLIST_NEXT(cur, field))
 #define SLIST_FOREACH_SAFE(cur, head, field, saved) \
-    for ((cur) = SLIST_FIRST(head); \
-         (cur) != NULL && ((saved) = SLIST_NEXT(cur, field), 1); (cur) = (saved))
+    MUSL_BSD_QUEUE_FOREACH_SAFE(cur, SLIST_FIRST(head), SLIST_NEXT(cur, field), saved)
 
 /* A head's first pointer and a member's next pointer are both link slots. */
 #define MUSL_BSD_SLIST_INSERT(slot, node, field) do { \
@@ -55,6 +58,58 @@
     struct type *__mb_old = *__mb_slot; \
     *__mb_slot = SLIST_NEXT(__mb_old, field); \
     _Q_INVALIDATE(SLIST_NEXT(__mb_old, field)); \
+} while (0)
+
+#define LIST_HEAD(name, type) struct name { struct type *lh_first; }
+#define LIST_ENTRY(type) struct { struct type *le_next; struct type **le_prev; }
+#define LIST_HEAD_INITIALIZER(head) { NULL }
+#define LIST_END(head) NULL
+#define LIST_FIRST(head) ((head)->lh_first)
+#define LIST_NEXT(node, field) ((node)->field.le_next)
+#define LIST_EMPTY(head) (LIST_FIRST(head) == NULL)
+#define LIST_INIT(head) ((void)(LIST_FIRST(head) = NULL))
+#define LIST_FOREACH(cur, head, field) \
+    MUSL_BSD_QUEUE_FOREACH(cur, LIST_FIRST(head), LIST_NEXT(cur, field))
+#define LIST_FOREACH_SAFE(cur, head, field, saved) \
+    MUSL_BSD_QUEUE_FOREACH_SAFE(cur, LIST_FIRST(head), LIST_NEXT(cur, field), saved)
+
+/* Publish a member between an incoming slot and a successor. Arguments
+   here use only captured pointers, including when replacing the first node. */
+#define MUSL_BSD_LIST_LINK(slot, member, successor, field) do { \
+    (member)->field.le_prev = (slot); \
+    LIST_NEXT(member, field) = (successor); \
+    if (LIST_NEXT(member, field) != NULL) \
+        LIST_NEXT(member, field)->field.le_prev = &LIST_NEXT(member, field); \
+    *(slot) = (member); \
+} while (0)
+#define MUSL_BSD_LIST_INSERT(slot, node, field) do { \
+    __typeof__(&(slot)) __mb_slot = &(slot); \
+    __typeof__(slot) __mb_new = (node); \
+    MUSL_BSD_LIST_LINK(__mb_slot, __mb_new, *__mb_slot, field); \
+} while (0)
+#define LIST_INSERT_HEAD(head, node, field) \
+    MUSL_BSD_LIST_INSERT(LIST_FIRST(head), node, field)
+#define LIST_INSERT_AFTER(prev, node, field) \
+    MUSL_BSD_LIST_INSERT(LIST_NEXT(prev, field), node, field)
+#define LIST_INSERT_BEFORE(next, node, field) \
+    MUSL_BSD_LIST_INSERT(*(next)->field.le_prev, node, field)
+
+#define MUSL_BSD_LIST_INVALIDATE(entry) do { \
+    _Q_INVALIDATE((entry)->le_prev); \
+    _Q_INVALIDATE((entry)->le_next); \
+} while (0)
+#define LIST_REMOVE(node, field) do { \
+    __typeof__(&(node)->field) __mb_entry = &(node)->field; \
+    if (__mb_entry->le_next != NULL) \
+        __mb_entry->le_next->field.le_prev = __mb_entry->le_prev; \
+    *__mb_entry->le_prev = __mb_entry->le_next; \
+    MUSL_BSD_LIST_INVALIDATE(__mb_entry); \
+} while (0)
+#define LIST_REPLACE(old, node, field) do { \
+    __typeof__(&(old)->field) __mb_entry = &(old)->field; \
+    __typeof__(__mb_entry->le_next) __mb_new = (node); \
+    MUSL_BSD_LIST_LINK(__mb_entry->le_prev, __mb_new, __mb_entry->le_next, field); \
+    MUSL_BSD_LIST_INVALIDATE(__mb_entry); \
 } while (0)
 
 #endif
