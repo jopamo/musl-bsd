@@ -164,7 +164,7 @@ FTS *fts_open(char *const *argv, int options, int (*compar)(const FTSENT **, con
     else
         options |= FTS_PHYSICAL;
     if (!(options & FTS_NOCHDIR) ||
-        (options & ~(FTS_PHYSICAL | FTS_LOGICAL | FTS_COMFOLLOW | FTS_NOCHDIR | FTS_NOSTAT)) ||
+        (options & ~(FTS_PHYSICAL | FTS_LOGICAL | FTS_COMFOLLOW | FTS_NOCHDIR | FTS_NOSTAT | FTS_XDEV)) ||
         ((options & FTS_PHYSICAL) && (options & FTS_NOSTAT))) {
         errno = ENOTSUP;
         return NULL;
@@ -332,7 +332,7 @@ FTSENT *fts_read(FTS *f)
     }
     if (p->fts_info == FTS_D) {
         FTSENT *child = NULL;
-        if (p->fts_instr == FTS_SKIP) {
+        if (p->fts_instr == FTS_SKIP || ((f->fts_options & FTS_XDEV) && p->fts_dev != f->fts_dev)) {
             discard_children(f);
         } else {
             if (f->fts_options & FTS_NAMEONLY)
