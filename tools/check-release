@@ -1,0 +1,39 @@
+#!/bin/sh
+# Native Linux release qualification, independent of installed copies.
+set -eu
+unset LD_PRELOAD LD_LIBRARY_PATH PKG_CONFIG_PATH CPATH C_INCLUDE_PATH LIBRARY_PATH
+export LC_ALL=C
+cd "$(dirname "$0")/.."
+root=$(mktemp -d)
+trap 'rm -rf "$root"' EXIT
+meson setup "$root/build" --buildtype=release -Dwerror=true --prefix=/usr --libdir=lib
+meson test -C "$root/build" --print-errorlogs
+meson install -C "$root/build" --destdir "$root/stage"
+cd "$root/stage"
+find . ! -type d -print | sort > "$root/files"
+printf '%s\n' ./usr/include/musl-bsd-native/musl-bsd/mb-reader.h \
+    ./usr/lib/libmusl-bsd-native.a ./usr/lib/pkgconfig/musl-bsd-native.pc > "$root/expected"
+diff -u "$root/expected" "$root/files"
+export PKG_CONFIG_SYSROOT_DIR="$PWD" PKG_CONFIG_LIBDIR="$PWD/usr/lib/pkgconfig"
+cat > "$root/consumer.c" <<'C'
+#include <musl-bsd/mb-reader.h>
+int main(void) {
+    struct musl_bsd_mb_reader reader;
+    musl_bsd_mb_reader_init(&reader, stdin);
+    return musl_bsd_mb_reader_next(&reader, NULL) != L'Z' ||
+           musl_bsd_mb_reader_next(&reader, NULL) != WEOF || !feof(stdin);
+}
+C
+for kind in dynamic static; do
+    set --
+    if [ "$kind" = static ]; then set -- -static; fi
+    # Use the target compiler and the staged pkg-config flags, not build-tree paths.
+    ${CC:-cc} "$@" "$root/consumer.c" $(pkg-config --cflags --libs musl-bsd-native) -o "$root/$kind"
+    readelf -lW "$root/$kind" > "$root/headers"
+    if [ "$kind" = dynamic ]; then
+        grep -Eq 'Requesting program interpreter: [^]]*/ld-musl-[^]/]+\.so\.1]' "$root/headers"
+    elif grep -q INTERP "$root/headers"; then
+        exit 1
+    fi
+    printf Z | "$root/$kind"
+done

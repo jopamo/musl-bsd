@@ -1,0 +1,31 @@
+project('musl-bsd-native', 'c', version: '0.1.0', meson_version: '>=1.0',
+        default_options: ['c_std=c99', 'warning_level=3'])
+
+cc = meson.get_compiler('c')
+if host_machine.system() != 'linux' or not meson.can_run_host_binaries()
+  error('This first release requires a runnable Linux musl target')
+endif
+# Setup only: verify the libc in use by the selected compiler, not the build OS.
+identity = cc.run('''
+  #define _GNU_SOURCE
+  #include <dlfcn.h>
+  #include <unistd.h>
+  int main(void) {
+    Dl_info info;
+    if (!dladdr(dlsym(RTLD_DEFAULT, "fgetc"), &info) || !info.dli_fname) return 2;
+    execl(info.dli_fname, info.dli_fname, (char *)0);
+    return 3;
+  }''', dependencies: cc.find_library('dl', required: false), name: 'identify target libc')
+if not identity.compiled() or identity.returncode() != 1 or not identity.stderr().startswith('musl libc (')
+  error('Select a dynamically linking musl C toolchain; target libc not verified')
+endif
+
+headers = include_directories('include')
+lib = static_library('musl-bsd-native', 'src/mb-reader.c', include_directories: headers,
+                     pic: true, gnu_symbol_visibility: 'hidden', install: true)
+install_headers('include/musl-bsd/mb-reader.h', subdir: 'musl-bsd-native/musl-bsd')
+import('pkgconfig').generate(lib, subdirs: 'musl-bsd-native',
+                             description: 'Native source interfaces for musl programs')
+spec = executable('reader-contract', 'tests/reader.c', include_directories: headers,
+                  link_with: lib)
+test('multibyte reader contract', spec)
