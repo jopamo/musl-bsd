@@ -242,7 +242,7 @@ static int render(FILE *stream, const struct argp *root, const char *name, unsig
     struct usage u = {0};
     struct argp_synopsis options = {.long_help = !!(flags & ARGP_HELP_LONG)};
     struct section *sections = NULL;
-    int rc = prepare(&u, root);
+    int rc = flags & (ARGP_HELP_USAGE | ARGP_HELP_SHORT_USAGE | ARGP_HELP_DOC | ARGP_HELP_LONG) ? prepare(&u, root) : 0;
     if (!rc && u.has_options && (options.long_help || ((flags & ARGP_HELP_USAGE) && !(flags & ARGP_HELP_SHORT_USAGE))))
         rc = collect(&u, &sections, &options);
     if (!rc && gs && (flags & (ARGP_HELP_USAGE | ARGP_HELP_SHORT_USAGE | ARGP_HELP_DOC)))
@@ -300,6 +300,9 @@ int musl_bsd_argp_help(FILE *stream, const struct argp *root, const struct argp_
         root = state->root_argp;
         name = state->name;
     }
+    static const struct argp empty;
+    if (!root)
+        root = &empty;
     if (!name)
         name = "(null)";
     struct argp_settings layout;
