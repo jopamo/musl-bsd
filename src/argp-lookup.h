@@ -19,6 +19,10 @@ struct argp_option {
 /* Groups in callback discovery order; tables and match pointers are borrowed. */
 struct argp_lookup_group {
     const struct argp_option *options;
+    const struct argp *definition;
+    void **incoming, **children;
+    void *input, *hook;
+    unsigned operands;
 };
 
 enum argp_lookup_status { ARGP_NOT_FOUND, ARGP_FOUND, ARGP_AMBIGUOUS };
