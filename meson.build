@@ -21,8 +21,22 @@ if not identity.compiled() or identity.returncode() != 1 or not identity.stderr(
 endif
 
 headers = include_directories('include')
-lib = static_library('musl-bsd-native', 'src/mb-reader.c', include_directories: headers,
+sources = ['src/mb-reader.c']
+public_headers = ['include/musl-bsd/mb-reader.h']
+# The syscall word layout is qualified only for the LP64 x86-64 ABI.
+# Do not shadow an existing (even partial) target pidfd provider.
+if cc.get_define('__x86_64__') != '' and cc.get_define('__LP64__') != ''
+  libc_pidfd = cc.has_header('sys/pidfd.h')
+  foreach fn : ['pidfd_open', 'pidfd_getfd', 'pidfd_send_signal']
+    libc_pidfd = libc_pidfd or cc.has_function(fn)
+  endforeach
+  if not libc_pidfd
+    sources += 'src/linux-pidfd.c'
+    public_headers += 'include/musl-bsd/pidfd.h'
+  endif
+endif
+lib = static_library('musl-bsd-native', sources, include_directories: headers,
                      pic: true, gnu_symbol_visibility: 'hidden', install: true)
-install_headers('include/musl-bsd/mb-reader.h', subdir: 'musl-bsd-native/musl-bsd')
+install_headers(public_headers, subdir: 'musl-bsd-native/musl-bsd')
 import('pkgconfig').generate(lib, subdirs: 'musl-bsd-native',
                              description: 'Native source interfaces for musl programs')
