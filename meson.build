@@ -37,6 +37,10 @@ if not other_error
   sources += 'src/diagnostic.c'
   public_headers += 'include/musl-bsd/error.h'
 endif
+if not cc.has_header('readpassphrase.h') and not cc.has_function('readpassphrase')
+  sources += 'src/terminal-input.c'
+  public_headers += 'include/musl-bsd/readpassphrase.h'
+endif
 # The syscall word layout is qualified only for the LP64 x86-64 ABI.
 # Do not shadow an existing (even partial) target pidfd provider.
 if cc.get_define('__x86_64__') != '' and cc.get_define('__LP64__') != ''
