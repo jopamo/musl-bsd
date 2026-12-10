@@ -223,9 +223,9 @@ static int compose(struct argp_format *f, struct usage *u, struct argp_synopsis 
             printed |= rc;
         }
     }
-    if ((flags & ARGP_HELP_BUG_ADDR) && musl_bsd_argp_program_bug_address &&
+    if ((flags & ARGP_HELP_BUG_ADDR) && argp_program_bug_address &&
         ((printed && musl_bsd_fmt_putc(f, '\n') == EOF) ||
-         musl_bsd_fmt_printf(f, "Report bugs to %s.\n", musl_bsd_argp_program_bug_address) < 0))
+         musl_bsd_fmt_printf(f, "Report bugs to %s.\n", argp_program_bug_address) < 0))
         return -1;
     return 0;
 }

@@ -3,7 +3,7 @@
 
 #include "argp-report.h"
 
-extern const char *musl_bsd_argp_program_version;
-extern void (*musl_bsd_argp_program_version_hook)(FILE *, struct argp_state *);
+extern const char *argp_program_version;
+extern void (*argp_program_version_hook)(FILE *, struct argp_state *);
 int musl_bsd_argp_parse(const struct argp *, int, char **, unsigned, int *, void *);
 #endif

@@ -3,9 +3,9 @@
 #include <string.h>
 
 /* A program may supply a definition or assign the default before parsing. */
-__attribute__((weak)) const char *musl_bsd_argp_program_version;
-__attribute__((weak)) void (*musl_bsd_argp_program_version_hook)(FILE *, struct argp_state *);
-__attribute__((weak)) const char *musl_bsd_argp_program_bug_address;
+__attribute__((weak)) const char *argp_program_version;
+__attribute__((weak)) void (*argp_program_version_hook)(FILE *, struct argp_state *);
+__attribute__((weak)) const char *argp_program_bug_address;
 
 enum { NAME = -2, USAGE = -3 };
 
@@ -26,12 +26,12 @@ static int control(int key, char *value, struct argp_state *s)
         return 0;
     }
     case 'V':
-        if (musl_bsd_argp_program_version_hook)
-            musl_bsd_argp_program_version_hook(s->out_stream, s);
-        else if (!musl_bsd_argp_program_version)
+        if (argp_program_version_hook)
+            argp_program_version_hook(s->out_stream, s);
+        else if (!argp_program_version)
             musl_bsd_argp_error(s, "(PROGRAM ERROR) No version known!?");
         else if (s->out_stream)
-            fprintf(s->out_stream, "%s\n", musl_bsd_argp_program_version);
+            fprintf(s->out_stream, "%s\n", argp_program_version);
         if (!(s->flags & ARGP_NO_EXIT))
             exit(0);
         return 0;
@@ -56,7 +56,7 @@ int musl_bsd_argp_parse(const struct argp *root, int argc, char **argv, unsigned
     if (root)
         children[n++].argp = root;
     children[n++].argp = &controls;
-    if (musl_bsd_argp_program_version || musl_bsd_argp_program_version_hook)
+    if (argp_program_version || argp_program_version_hook)
         children[n].argp = &versions;
     const struct argp tree = {.children = children};
     return musl_bsd_argp_dispatch(&tree, argc, argv, flags, end, input);

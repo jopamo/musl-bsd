@@ -13,7 +13,7 @@
 #define ARGP_HELP_POST_DOC 0x20
 #define ARGP_HELP_DOC (ARGP_HELP_PRE_DOC | ARGP_HELP_POST_DOC)
 #define ARGP_HELP_BUG_ADDR 0x40
-extern const char *musl_bsd_argp_program_bug_address;
+extern const char *argp_program_bug_address;
 #define ARGP_KEY_HELP_PRE_DOC 0x2000001
 #define ARGP_KEY_HELP_POST_DOC 0x2000002
 #define ARGP_KEY_HELP_EXTRA 0x2000004
