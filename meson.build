@@ -34,6 +34,14 @@ if cc.get_define('__x86_64__') != '' and cc.get_define('__LP64__') != ''
     sources += 'src/linux-pidfd.c'
     public_headers += 'include/musl-bsd/pidfd.h'
   endif
+  libc_mount_api = false
+  foreach fn : ['open_tree', 'move_mount', 'fsopen', 'fsconfig', 'fsmount', 'fspick', 'mount_setattr']
+    libc_mount_api = libc_mount_api or cc.has_header_symbol('sys/mount.h', fn, prefix: '#define _GNU_SOURCE 1') or cc.has_function(fn)
+  endforeach
+  if not libc_mount_api
+    sources += 'src/linux-mount.c'
+    public_headers += 'include/musl-bsd/mount.h'
+  endif
 endif
 lib = static_library('musl-bsd-native', sources, include_directories: headers,
                      pic: true, gnu_symbol_visibility: 'hidden', install: true)
