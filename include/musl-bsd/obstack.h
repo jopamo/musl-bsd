@@ -47,6 +47,10 @@ extern "C" {
 #endif
 extern void (*obstack_alloc_failed_handler)(void);
 extern int obstack_exit_failure;
+void *musl_bsd_obstack_alloc(size_t);
+void musl_bsd_obstack_alloc_failure(size_t) __attribute__((__noreturn__));
+void *xmalloc(size_t);
+void xmalloc_failed(size_t);
 int _obstack_begin(struct obstack *, size_t, size_t, void *(*)(size_t), void (*)(void *));
 int _obstack_begin_1(struct obstack *, size_t, size_t, void *(*)(void *, size_t), void (*)(void *, void *), void *);
 void _obstack_newchunk(struct obstack *, size_t);
@@ -61,6 +65,14 @@ int obstack_printf(struct obstack *, const char *, ...) __attribute__((__format_
 
 #define obstack_specify_allocation _obstack_begin
 #define obstack_specify_allocation_with_arg _obstack_begin_1
+#ifndef obstack_chunk_alloc
+#define obstack_chunk_alloc musl_bsd_obstack_alloc
+#endif
+#ifndef obstack_chunk_free
+#define obstack_chunk_free free
+#endif
+#define obstack_begin(h, size) _obstack_begin((h), (size), 0, obstack_chunk_alloc, obstack_chunk_free)
+#define obstack_init(h) obstack_begin((h), 0)
 #define obstack_free(h, mark) _obstack_free((h), (void *)(mark))
 #define obstack_memory_used _obstack_memory_used
 #define obstack_base(h) ((void *)(h)->object_base)
@@ -78,6 +90,13 @@ int obstack_printf(struct obstack *, const char *, ...) __attribute__((__format_
 #define obstack_int_grow musl_bsd_obstack_int_grow
 #define obstack_ptr_grow musl_bsd_obstack_ptr_grow
 #define obstack_finish musl_bsd_obstack_finish
+#define obstack_empty_p musl_bsd_obstack_empty_p
+#define obstack_alloc musl_bsd_obstack_finish_blank
+#define obstack_copy musl_bsd_obstack_copy
+#define obstack_copy0 musl_bsd_obstack_copy0
+/* No capacity check: reserve room before using either fast operation. */
+#define obstack_1grow_fast(h, c) ((void)(*((h)->next_free++) = (c)))
+#define obstack_blank_fast(h, n) ((h)->next_free += (n))
 
 static inline size_t obstack_room(const struct obstack *h)
 {
@@ -153,5 +172,25 @@ static inline void *obstack_finish(struct obstack *h)
     /* Pin this chunk even when the finished object has zero length. */
     h->maybe_empty_object = 1;
     return result;
+}
+static inline int obstack_empty_p(const struct obstack *h)
+{
+    uintptr_t start = (uintptr_t)h->chunk->contents;
+    return !h->chunk->prev && (uintptr_t)h->next_free - start == (-start & h->alignment_mask);
+}
+static inline void *obstack_alloc(struct obstack *h, size_t n)
+{
+    obstack_blank(h, n);
+    return obstack_finish(h);
+}
+static inline void *obstack_copy(struct obstack *h, const void *src, size_t n)
+{
+    obstack_grow(h, src, n);
+    return obstack_finish(h);
+}
+static inline void *obstack_copy0(struct obstack *h, const void *src, size_t n)
+{
+    obstack_grow0(h, src, n);
+    return obstack_finish(h);
 }
 #endif

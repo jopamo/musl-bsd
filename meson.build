@@ -43,7 +43,8 @@ if not cc.has_header('readpassphrase.h') and not cc.has_function('readpassphrase
 endif
 other_obstack = cc.has_header('obstack.h')
 foreach fn : ['_obstack_begin', '_obstack_begin_1', '_obstack_newchunk', '_obstack_free',
-              '_obstack_memory_used', 'obstack_calculate_object_size', 'obstack_printf', 'obstack_vprintf']
+              '_obstack_memory_used', 'obstack_calculate_object_size', 'obstack_printf', 'obstack_vprintf',
+              'xmalloc', 'xmalloc_failed']
   other_obstack = other_obstack or cc.has_function(fn)
 endforeach
 foreach decl : [['int', 'obstack_exit_failure'], ['handler_fn', 'obstack_alloc_failed_handler']]
@@ -54,7 +55,8 @@ foreach decl : [['int', 'obstack_exit_failure'], ['handler_fn', 'obstack_alloc_f
   endif
 endforeach
 if not other_obstack
-  sources += ['src/obstack-chunks.c', 'src/obstack-print.c']
+  sources += ['src/obstack-chunks.c', 'src/obstack-print.c', 'src/obstack-default.c',
+              'src/obstack-xmalloc.c', 'src/obstack-xmalloc-failed.c']
   public_headers += 'include/musl-bsd/obstack.h'
 endif
 # The syscall word layout is qualified only for the LP64 x86-64 ABI.
