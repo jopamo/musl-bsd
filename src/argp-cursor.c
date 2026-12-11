@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include "argp-cursor.h"
 #include <string.h>
 
@@ -99,8 +100,9 @@ struct argp_event musl_bsd_argp_next(struct argp_cursor *c, const struct argp_lo
                 m = (struct argp_match){0};
             if (s[1] == '-' || (c->long_only && m.status != ARGP_FOUND)) {
                 char *name = key + (s[1] == '-');
-                char *eq = strchr(name, '=');
-                return option(c, musl_bsd_argp_long(groups, count, name), eq ? eq + 1 : NULL, s, 0);
+                char *end = strchrnul(name, '=');
+                m = musl_bsd_argp_long(groups, count, name, end - name);
+                return option(c, m, *end ? end + 1 : NULL, s, 0);
             }
         }
         c->cluster = key[1] ? key + 1 : NULL;

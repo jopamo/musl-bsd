@@ -23,9 +23,8 @@ struct argp_match musl_bsd_argp_short(const struct argp_lookup_group *groups, si
     return (struct argp_match){0};
 }
 
-struct argp_match musl_bsd_argp_long(const struct argp_lookup_group *groups, size_t count, const char *token)
+struct argp_match musl_bsd_argp_long(const struct argp_lookup_group *groups, size_t count, const char *token, size_t n)
 {
-    const size_t n = strcspn(token, "=");
     struct argp_match prefix = {0};
     for (size_t i = 0; i < count; ++i) {
         const struct argp_option *base = NULL;

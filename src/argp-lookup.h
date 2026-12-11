@@ -22,7 +22,7 @@ struct argp_match {
 };
 
 struct argp_match musl_bsd_argp_short(const struct argp_lookup_group *, size_t, unsigned char key);
-/* token starts after the option introducer; an attached value starts at '='. */
-struct argp_match musl_bsd_argp_long(const struct argp_lookup_group *, size_t, const char *token);
+/* The name excludes the option introducer and any attached '=value'. */
+struct argp_match musl_bsd_argp_long(const struct argp_lookup_group *, size_t, const char *name, size_t length);
 
 #endif
