@@ -140,8 +140,9 @@ int musl_bsd_argp_groups_finish(struct argp_groups *gs, struct argp_state *st, i
 
 int musl_bsd_argp_groups_init(struct argp_groups *gs, struct argp_state *st, void *input)
 {
-    struct stack s = {.capacity = sizeof(s.local) / sizeof(*s.local)};
+    struct stack s;
     s.frames = s.local;
+    s.capacity = sizeof(s.local) / sizeof(*s.local);
     size_t n = 0, edges = 0;
     struct argp_lookup_group *groups = NULL;
     int err = walk(&s, st->root_argp, NULL, NULL, &n, &edges);
