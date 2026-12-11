@@ -1,4 +1,4 @@
-project('musl-bsd-native', 'c', version: '0.1.0', meson_version: '>=1.0',
+project('musl-bsd', 'c', version: '0.1.0', meson_version: '>=1.0',
         default_options: ['c_std=c99', 'warning_level=3'])
 
 cc = meson.get_compiler('c')
@@ -111,8 +111,7 @@ static_library('argp-core', ['src/argp-lookup.c', 'src/argp-cursor.c', 'src/argp
                              'src/argp-settings.c', 'src/argp-report.c', 'src/argp-doc.c', 'src/argp-usage.c'],
                pic: true, gnu_symbol_visibility: 'hidden',
                include_directories: headers, build_by_default: false, install: false)
-lib = static_library('musl-bsd-native', sources, include_directories: headers,
+lib = static_library('musl-bsd', sources, include_directories: headers,
                      pic: true, gnu_symbol_visibility: 'hidden', install: true)
-install_headers(public_headers, subdir: 'musl-bsd-native/musl-bsd')
-import('pkgconfig').generate(lib, subdirs: 'musl-bsd-native',
-                             description: 'Native source interfaces for musl programs')
+install_headers(public_headers, subdir: 'musl-bsd')
+import('pkgconfig').generate(lib, description: 'BSD interfaces for musl programs')

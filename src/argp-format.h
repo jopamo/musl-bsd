@@ -1,5 +1,5 @@
-#ifndef MUSL_BSD_NATIVE_ARGP_FORMAT_H
-#define MUSL_BSD_NATIVE_ARGP_FORMAT_H
+#ifndef MUSL_BSD_ARGP_FORMAT_H
+#define MUSL_BSD_ARGP_FORMAT_H
 
 #include <stdio.h>
 #include <sys/types.h>

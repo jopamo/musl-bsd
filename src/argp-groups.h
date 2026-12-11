@@ -1,5 +1,5 @@
-#ifndef MUSL_BSD_NATIVE_ARGP_GROUPS_H
-#define MUSL_BSD_NATIVE_ARGP_GROUPS_H
+#ifndef MUSL_BSD_ARGP_GROUPS_H
+#define MUSL_BSD_ARGP_GROUPS_H
 
 #include "argp-lookup.h"
 

@@ -1,5 +1,5 @@
-#ifndef MUSL_BSD_NATIVE_CDEFS_H
-#define MUSL_BSD_NATIVE_CDEFS_H
+#ifndef MUSL_BSD_CDEFS_H
+#define MUSL_BSD_CDEFS_H
 
 #include <sys/stat.h>
 

@@ -31,8 +31,8 @@
  *	@(#)fts.h	8.3 (Berkeley) 8/14/94
  */
 
-#ifndef MUSL_BSD_NATIVE_FTS_H
-#define MUSL_BSD_NATIVE_FTS_H
+#ifndef MUSL_BSD_FTS_H
+#define MUSL_BSD_FTS_H
 
 #include <stdint.h>
 #include <sys/stat.h>

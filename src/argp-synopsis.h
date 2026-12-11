@@ -1,5 +1,5 @@
-#ifndef MUSL_BSD_NATIVE_ARGP_SYNOPSIS_H
-#define MUSL_BSD_NATIVE_ARGP_SYNOPSIS_H
+#ifndef MUSL_BSD_ARGP_SYNOPSIS_H
+#define MUSL_BSD_ARGP_SYNOPSIS_H
 
 #include "argp-format.h"
 #include "argp-help-rows.h"

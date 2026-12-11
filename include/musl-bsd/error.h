@@ -1,5 +1,5 @@
-#ifndef MUSL_BSD_NATIVE_ERROR_H
-#define MUSL_BSD_NATIVE_ERROR_H
+#ifndef MUSL_BSD_ERROR_H
+#define MUSL_BSD_ERROR_H
 
 #include <stdarg.h>
 

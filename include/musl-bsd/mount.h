@@ -1,5 +1,5 @@
-#ifndef MUSL_BSD_NATIVE_MOUNT_H
-#define MUSL_BSD_NATIVE_MOUNT_H
+#ifndef MUSL_BSD_MOUNT_H
+#define MUSL_BSD_MOUNT_H
 
 #include <stddef.h>
 

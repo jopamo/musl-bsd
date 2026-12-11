@@ -1,5 +1,5 @@
-#ifndef MUSL_BSD_NATIVE_ARGP_DISPATCH_H
-#define MUSL_BSD_NATIVE_ARGP_DISPATCH_H
+#ifndef MUSL_BSD_ARGP_DISPATCH_H
+#define MUSL_BSD_ARGP_DISPATCH_H
 
 #include "argp-groups.h"
 

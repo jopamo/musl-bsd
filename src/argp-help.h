@@ -1,5 +1,5 @@
-#ifndef MUSL_BSD_NATIVE_ARGP_HELP_H
-#define MUSL_BSD_NATIVE_ARGP_HELP_H
+#ifndef MUSL_BSD_ARGP_HELP_H
+#define MUSL_BSD_ARGP_HELP_H
 
 #include "argp-help-rows.h"
 #include "argp-usage.h"

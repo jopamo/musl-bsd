@@ -1,5 +1,5 @@
-#ifndef NATIVE_LINUX_FD_CALL_H
-#define NATIVE_LINUX_FD_CALL_H
+#ifndef MUSL_BSD_LINUX_FD_CALL_H
+#define MUSL_BSD_LINUX_FD_CALL_H
 
 #include <errno.h>
 #include <unistd.h>

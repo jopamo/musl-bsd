@@ -1,4 +1,4 @@
-Original contributions to musl-bsd-native are licensed under the
+Original contributions to musl-bsd are licensed under the
 BSD 2-Clause License (SPDX: BSD-2-Clause). This grant does not
 relicense third-party material. In particular, include/musl-bsd/fts.h
 is BSD-3-Clause, and include/musl-bsd/readpassphrase.h retains its
@@ -6,7 +6,7 @@ own copyright and permission notice.
 
 BSD 2-Clause License
 
-Copyright (c) 2026, musl-bsd-native contributors
+Copyright (c) 2026, musl-bsd contributors
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:

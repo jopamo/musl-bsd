@@ -1,5 +1,5 @@
-#ifndef MUSL_BSD_NATIVE_ARGP_H
-#define MUSL_BSD_NATIVE_ARGP_H
+#ifndef MUSL_BSD_ARGP_H
+#define MUSL_BSD_ARGP_H
 
 #include <errno.h>
 #include <stdio.h>

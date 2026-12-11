@@ -1,5 +1,5 @@
-#ifndef MUSL_BSD_NATIVE_PIDFD_H
-#define MUSL_BSD_NATIVE_PIDFD_H
+#ifndef MUSL_BSD_PIDFD_H
+#define MUSL_BSD_PIDFD_H
 
 #include <signal.h>
 #include <sys/types.h>

@@ -1,5 +1,5 @@
-#ifndef MUSL_BSD_NATIVE_ARGP_LOOKUP_H
-#define MUSL_BSD_NATIVE_ARGP_LOOKUP_H
+#ifndef MUSL_BSD_ARGP_LOOKUP_H
+#define MUSL_BSD_ARGP_LOOKUP_H
 
 #include <musl-bsd/argp.h>
 #include <stddef.h>

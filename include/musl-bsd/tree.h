@@ -1,5 +1,5 @@
-#ifndef MUSL_BSD_NATIVE_TREE_H
-#define MUSL_BSD_NATIVE_TREE_H
+#ifndef MUSL_BSD_TREE_H
+#define MUSL_BSD_TREE_H
 
 #include <stddef.h>
 

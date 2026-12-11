@@ -1,5 +1,5 @@
-#ifndef MUSL_BSD_NATIVE_QUEUE_H
-#define MUSL_BSD_NATIVE_QUEUE_H
+#ifndef MUSL_BSD_QUEUE_H
+#define MUSL_BSD_QUEUE_H
 
 #include <stddef.h>
 #include <stdint.h>

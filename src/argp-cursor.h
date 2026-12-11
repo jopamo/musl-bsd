@@ -1,5 +1,5 @@
-#ifndef MUSL_BSD_NATIVE_ARGP_CURSOR_H
-#define MUSL_BSD_NATIVE_ARGP_CURSOR_H
+#ifndef MUSL_BSD_ARGP_CURSOR_H
+#define MUSL_BSD_ARGP_CURSOR_H
 
 #include "argp-lookup.h"
 

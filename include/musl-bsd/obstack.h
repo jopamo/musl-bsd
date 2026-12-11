@@ -1,5 +1,5 @@
-#ifndef MUSL_BSD_NATIVE_OBSTACK_H
-#define MUSL_BSD_NATIVE_OBSTACK_H
+#ifndef MUSL_BSD_OBSTACK_H
+#define MUSL_BSD_OBSTACK_H
 
 #include <errno.h>
 #include <stdarg.h>

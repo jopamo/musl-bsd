@@ -20,8 +20,8 @@
  * Materiel Command, USAF, under agreement number F39502-99-1-0512.
  */
 
-#ifndef MUSL_BSD_NATIVE_READPASSPHRASE_H
-#define MUSL_BSD_NATIVE_READPASSPHRASE_H
+#ifndef MUSL_BSD_READPASSPHRASE_H
+#define MUSL_BSD_READPASSPHRASE_H
 
 #include <stddef.h>
 
