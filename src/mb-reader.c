@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include <musl-bsd/mb-reader.h>
+#include <ctype.h>
 #include <errno.h>
 #include <string.h>
 
@@ -21,8 +22,7 @@ wint_t musl_bsd_mb_reader_next(struct musl_bsd_mb_reader *reader, int *invalid_b
     if (invalid_byte)
         *invalid_byte = -1;
 
-    /* All fetched bytes remain pending until a complete character commits.
-       An I/O error therefore needs no buffer or conversion-state rollback. */
+    /* Keep incomplete characters pending so an I/O error needs no rollback. */
     for (size_t i = 0; i < sizeof(reader->pending); ++i) {
         if (i == reader->pending_len) {
             int ch = getc_unlocked(reader->stream);
@@ -31,6 +31,9 @@ wint_t musl_bsd_mb_reader_next(struct musl_bsd_mb_reader *reader, int *invalid_b
                     return WEOF;
                 break;
             }
+            /* At a character boundary musl maps ASCII directly in every locale. */
+            if (i == 0 && isascii(ch))
+                return (wint_t)ch;
             reader->pending[reader->pending_len++] = (unsigned char)ch;
         }
         wchar_t wc;
