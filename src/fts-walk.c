@@ -120,28 +120,33 @@ static void classify(FTSENT *e, int dirfd, const char *path, int follow)
     }
 }
 
-/* Split by count: recursion depth is bounded by the width of size_t. */
-static FTSENT *sorted(FTS *f, FTSENT *a, size_t count)
+/* Consume exactly count entries, leaving the cursor at the next run.
+   Halving count bounds recursion by the width of size_t. */
+static FTSENT *sort_run(FTS *f, FTSENT **cursor, size_t count)
 {
-    if (!f->fts_compar || count < 2)
-        return a;
-    FTSENT *mid = a;
-    for (size_t i = 1; i < count / 2; ++i)
-        mid = mid->fts_link;
-    FTSENT *b = mid->fts_link;
-    mid->fts_link = NULL;
-    a = sorted(f, a, count / 2);
-    b = sorted(f, b, count - count / 2);
+    if (count == 1) {
+        FTSENT *e = *cursor;
+        *cursor = e->fts_link;
+        e->fts_link = NULL;
+        return e;
+    }
+    FTSENT *a = sort_run(f, cursor, count / 2);
+    FTSENT *b = sort_run(f, cursor, count - count / 2);
     FTSENT *head, **out = &head;
-    while (a && b) {
+    do {
         const FTSENT *left = a, *right = b;
         FTSENT **take = f->fts_compar(&left, &right) <= 0 ? &a : &b;
         *out = *take;
         *take = (*take)->fts_link;
         out = &(*out)->fts_link;
-    }
+    } while (a && b);
     *out = a ? a : b;
     return head;
+}
+
+static FTSENT *sorted(FTS *f, FTSENT *list, size_t count)
+{
+    return f->fts_compar && count > 1 ? sort_run(f, &list, count) : list;
 }
 
 static void discard_children(FTS *f)
