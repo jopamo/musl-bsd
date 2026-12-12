@@ -34,7 +34,8 @@ wint_t musl_bsd_mb_reader_next(struct musl_bsd_mb_reader *reader, int *invalid_b
             /* At a character boundary musl maps ASCII directly in every locale. */
             if (i == 0 && isascii(ch))
                 return (wint_t)ch;
-            reader->pending[reader->pending_len++] = (unsigned char)ch;
+            reader->pending[i] = (unsigned char)ch;
+            reader->pending_len = i + 1;
         }
         wchar_t wc;
         size_t n = mbrtowc(&wc, (const char *)&reader->pending[i], 1, &trial);
