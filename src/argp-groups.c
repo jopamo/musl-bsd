@@ -153,7 +153,8 @@ int musl_bsd_argp_groups_init(struct argp_groups *gs, struct argp_state *st, voi
             err = ENOMEM;
         else {
             void **slots = (void **)(groups + n);
-            memset(slots, 0, edges * sizeof(*slots));
+            if (edges)
+                memset(slots, 0, edges * sizeof(*slots));
             err = walk(&s, st->root_argp, groups, slots, &n, &edges);
         }
     }
