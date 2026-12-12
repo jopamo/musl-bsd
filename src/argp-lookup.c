@@ -31,7 +31,9 @@ struct argp_match musl_bsd_argp_long(const struct argp_lookup_group *groups, siz
         for (const struct argp_option *o = groups[i].options; has_entry(o); ++o) {
             if (!(o->flags & OPTION_ALIAS))
                 base = o;
-            if (!o->name || (o->flags & OPTION_DOC) || strncmp(o->name, token, n))
+            if (!o->name || (o->flags & OPTION_DOC))
+                continue;
+            if (n && (o->name[0] != token[0] || strncmp(o->name + 1, token + 1, n - 1)))
                 continue;
             struct argp_match m = {ARGP_FOUND, &groups[i], o, base ? base : o};
             if (!o->name[n])
